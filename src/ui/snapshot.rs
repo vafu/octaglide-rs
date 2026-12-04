@@ -30,7 +30,8 @@ pub fn model(snapshot: &ConsumerSnapshot) -> Option<UiModel> {
         })),
         ConsumerKind::ModTrigger => Some(UiModel::ModTrigger(ModTriggerUi {
             name: "Envelope",
-            output_cc: if snapshot.output_slot == 0 { 2 } else { 3 },
+            // Output slots 0 and 1 emit CC 3 and 4, matching MOD3/MOD4.
+            output_cc: 3 + snapshot.output_slot,
             envelope: EnvelopeParams {
                 attack: stage(snapshot.controls[3], snapshot.controls[6]),
                 decay: stage(snapshot.controls[2], snapshot.controls[5]),

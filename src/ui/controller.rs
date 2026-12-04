@@ -181,7 +181,7 @@ impl Controller {
                             if let Some(&voice) = track.voices[..track.count as usize].first() {
                                 self.select(Selection {
                                     voice,
-                                    slot: Section::Modulation.slot(0),
+                                    slot: Section::Modulation.slot(2),
                                 });
                             }
                         }

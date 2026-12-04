@@ -13,8 +13,8 @@ impl Core {
         let mut voices = Vec::new();
         for index in 0..MAX_VOICES {
             let id = VoiceId(index as u8);
-            // Default patch: 0-3 Sequencing, 4-5 Voicing, 8-9 envelopes,
-            // 12-15 Reserved. Empty slots hold `Noop`.
+            // Default patch: 0-3 Sequencing, 4-5 Voicing, 10-11 envelopes
+            // (MOD3/MOD4), 12-15 Reserved. Empty slots hold `Noop`.
             voices
                 .push(Voice {
                     slots: [
@@ -26,10 +26,10 @@ impl Core {
                         SlotConsumer::Glider(Glider::new(id)),
                         SlotConsumer::Noop(Noop),
                         SlotConsumer::Noop(Noop),
+                        SlotConsumer::Noop(Noop),
+                        SlotConsumer::Noop(Noop),
                         SlotConsumer::ModTrigger(ModTrigger::new(id, 0)),
                         SlotConsumer::ModTrigger(ModTrigger::new(id, 1)),
-                        SlotConsumer::Noop(Noop),
-                        SlotConsumer::Noop(Noop),
                         SlotConsumer::Noop(Noop),
                         SlotConsumer::Noop(Noop),
                         SlotConsumer::Noop(Noop),
@@ -121,7 +121,7 @@ impl Default for Selection {
     fn default() -> Self {
         Self {
             voice: VoiceId(0),
-            slot: 8,
+            slot: 10,
         }
     }
 }

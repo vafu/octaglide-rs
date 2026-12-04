@@ -85,7 +85,7 @@ fn encoder_hold_and_button_release_selects_first_envelope() {
             ui.selected(),
             crate::core::Selection {
                 voice: VoiceId(1),
-                slot: Section::Modulation.slot(0),
+                slot: Section::Modulation.slot(2),
             }
         );
     });
@@ -127,7 +127,7 @@ fn slider_after_voice_selection_targets_the_new_voice() {
         updates.first(),
         Some(crate::core::Input::ControlUpdate {
             voice: VoiceId(1),
-            slot: 8,
+            slot: 10,
             ..
         })
     ));

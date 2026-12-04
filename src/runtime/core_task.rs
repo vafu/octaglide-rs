@@ -54,7 +54,7 @@ pub async fn run_core<C: Clock>(
         ui_writer,
         Selection {
             voice: VoiceId(0),
-            slot: 8,
+            slot: 10,
         },
     );
     ui.publish(core.snapshot(ui.selected().voice, ui.selected().slot));
