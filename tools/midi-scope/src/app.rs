@@ -22,6 +22,9 @@ const MARKER_HALF: f32 = 6.0;
 /// Stroke width for duplicate markers; thicker than the trace so they read.
 const MARKER_STROKE: f32 = 2.0;
 
+/// Radius of the green dot marking a real MIDI event.
+const REAL_DOT_RADIUS: f32 = 1.6;
+
 pub struct ScopeApp {
     options: Options,
     /// Ring B: uniform samples produced by the acquisition stage.
@@ -100,9 +103,9 @@ fn draw_plot(ui: &mut egui::Ui, trace: &mut Trace, color: Rgb) {
 
     let stroke = Stroke::new(1.5, Color32::from_rgb(color.r, color.g, color.b));
 
-    // Horizontal guides at 0, 64 and 127.
+    // Horizontal guides at 0, mid and full of the 14-bit range.
     let grid = Stroke::new(1.0, Color32::from_rgb(30, 30, 36));
-    for value in [0.0f32, 63.5, 127.0] {
+    for value in [0.0f32, 8191.5, 16383.0] {
         let y = value_to_y(rect, value);
         painter.line_segment(
             [egui::pos2(rect.left(), y), egui::pos2(rect.right(), y)],
@@ -120,14 +123,25 @@ fn draw_plot(ui: &mut egui::Ui, trace: &mut Trace, color: Rgb) {
 
     let mut points = Vec::with_capacity(total);
     let mut duplicates = Vec::new();
+    let mut real = Vec::new();
     for (index, point) in first.iter().chain(second).enumerate() {
         let at = sample_position(rect, index, capacity, point.value);
         points.push(at);
         if point.is_duplicate {
             duplicates.push(at);
         }
+        if point.is_real {
+            real.push(at);
+        }
     }
     painter.add(egui::Shape::line(points, stroke));
+
+    // A real MIDI event is marked with a small green dot, so held
+    // (interpolated) samples between events are visually distinct.
+    let dot = Color32::from_rgb(80, 220, 120);
+    for at in real {
+        painter.circle_filled(at, REAL_DOT_RADIUS, dot);
+    }
 
     // A duplicate is drawn as an X: the source re-sent the value it already had.
     let marker_stroke = Stroke::new(MARKER_STROKE, Color32::from_rgb(255, 90, 90));
@@ -161,6 +175,6 @@ fn draw_marker(painter: &egui::Painter, at: egui::Pos2, half: f32, stroke: Strok
 }
 
 fn value_to_y(rect: egui::Rect, value: f32) -> f32 {
-    let normalized = (value / 127.0).clamp(0.0, 1.0);
+    let normalized = (value / 16383.0).clamp(0.0, 1.0);
     rect.bottom() - normalized * rect.height()
 }

@@ -22,10 +22,15 @@ pub async fn run_midi_dispatch<B: MidiBus>(
                 bus.send(&msg);
             }
             OutputMessage::Semantic(output) => {
-                if let Some(msg) = controller.encode(output)
-                    && cache.admit_semantic(&msg)
-                {
-                    bus.send(&msg);
+                if let Some(encoded) = controller.encode(output) {
+                    if cache.admit_semantic(&encoded.msb) {
+                        bus.send(&encoded.msb);
+                    }
+                    if let Some(lsb) = &encoded.lsb
+                        && cache.admit_semantic(lsb)
+                    {
+                        bus.send(lsb);
+                    }
                 }
             }
         }

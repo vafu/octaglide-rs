@@ -16,7 +16,8 @@ const CC_SLOTS: usize = 32;
 struct CcEntry {
     channel: u8,
     control: u8,
-    value: u8,
+    /// 0-16383: mod lanes send 14-bit high-resolution CC.
+    value: u16,
 }
 
 /// Remembers the last value sent per control and channel.
@@ -61,7 +62,7 @@ impl MidiOutputCache {
         }
     }
 
-    fn admit_cc(&mut self, channel: u8, control: u8, value: u8) -> bool {
+    fn admit_cc(&mut self, channel: u8, control: u8, value: u16) -> bool {
         if self.lookup_cc(channel, control) == Some(value) {
             return false;
         }
@@ -78,7 +79,7 @@ impl MidiOutputCache {
         true
     }
 
-    fn lookup_cc(&self, channel: u8, control: u8) -> Option<u8> {
+    fn lookup_cc(&self, channel: u8, control: u8) -> Option<u16> {
         self.cc
             .iter()
             .flatten()
@@ -86,7 +87,7 @@ impl MidiOutputCache {
             .map(|entry| entry.value)
     }
 
-    fn store_cc(&mut self, channel: u8, control: u8, value: u8) {
+    fn store_cc(&mut self, channel: u8, control: u8, value: u16) {
         if let Some(entry) = self
             .cc
             .iter_mut()
@@ -123,17 +124,20 @@ impl Default for MidiOutputCache {
     }
 }
 
-fn control_value(msg: &MidiMsg) -> Option<(u8, u8, u8)> {
+fn control_value(msg: &MidiMsg) -> Option<(u8, u8, u16)> {
     let MidiMsg::ChannelVoice { channel, msg } = msg else {
         return None;
     };
-    let ChannelVoiceMsg::ControlChange {
-        control: ControlChange::CC { control, value },
-    } = msg
-    else {
+    let ChannelVoiceMsg::ControlChange { control } = msg else {
         return None;
     };
-    Some((*channel as u8, *control, *value))
+    match control {
+        ControlChange::CC { control, value } => Some((*channel as u8, *control, *value as u16)),
+        ControlChange::CCHighRes {
+            control1, value, ..
+        } => Some((*channel as u8, *control1, *value)),
+        _ => None,
+    }
 }
 
 fn bend_value(msg: &MidiMsg) -> Option<(u8, u16)> {
@@ -170,14 +174,22 @@ mod tests {
         }
     }
 
-    fn control_output(value: f32) -> MidiMsg {
-        MidiController::new()
+    /// Admits both halves of a 14-bit control through the cache, mirroring the
+    /// dispatcher. Returns whether each message passed.
+    fn admit_control(cache: &mut MidiOutputCache, value: f32) -> (bool, bool) {
+        let encoded = MidiController::new()
             .encode(VoiceOutput::Control {
                 voice: VoiceId(0),
                 slot: 0,
                 value,
             })
-            .expect("encodes")
+            .expect("encodes");
+        let msb = cache.admit_semantic(&encoded.msb);
+        let lsb = encoded
+            .lsb
+            .as_ref()
+            .is_some_and(|lsb| cache.admit_semantic(lsb));
+        (msb, lsb)
     }
 
     #[test]
@@ -190,14 +202,21 @@ mod tests {
 
     #[test]
     fn floats_that_quantise_alike_send_once() {
-        // Both round to 40 at 7-bit resolution, which the animator cannot see.
-        let first = control_output(0.3141);
-        let second = control_output(0.3142);
-        assert_eq!(first, second, "same wire message");
-
+        // Both round to 8192 at 14-bit resolution, which the animator cannot see.
         let mut cache = MidiOutputCache::new();
-        assert!(cache.admit_semantic(&first));
-        assert!(!cache.admit_semantic(&second), "duplicate suppressed");
+        assert_eq!(admit_control(&mut cache, 0.5), (true, true));
+        assert_eq!(admit_control(&mut cache, 0.5000001), (false, false), "duplicate suppressed");
+    }
+
+    #[test]
+    fn high_resolution_cc_is_deduplicated_at_14_bit() {
+        let mut cache = MidiOutputCache::new();
+        assert_eq!(admit_control(&mut cache, 0.5), (true, true));
+        // LSB-only changes still send the LSB even though the MSB is unchanged.
+        assert_eq!(admit_control(&mut cache, 0.5001), (false, true), "LSB change passes");
+        // A change spanning the MSB sends both.
+        assert_eq!(admit_control(&mut cache, 0.6), (true, true));
+        assert_eq!(admit_control(&mut cache, 0.6), (false, false), "same value suppressed");
     }
 
     #[test]

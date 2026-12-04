@@ -20,6 +20,16 @@ const ROUTES: [(Channel, VoiceId); 8] = [
 const OUTPUT_CHANNELS: [Channel; 4] = [Channel::Ch1, Channel::Ch2, Channel::Ch3, Channel::Ch4];
 const OUTPUT_CC: [[u8; 2]; 4] = [[3, 4], [3, 4], [3, 4], [3, 4]];
 
+/// One semantic output encoded for the wire.
+///
+/// 14-bit controls are split into two fully framed messages because transports
+/// (notably ALSA via midir) only encode the first event of a running-status
+/// buffer, silently dropping the LSB half of a `CCHighRes`.
+pub struct Encoded {
+    pub msb: MidiMsg,
+    pub lsb: Option<MidiMsg>,
+}
+
 #[derive(Debug)]
 pub struct MidiController;
 
@@ -77,41 +87,62 @@ impl MidiController {
         sender.send(OutputMessage::Raw(msg)).await.ok();
     }
 
-    pub fn encode(&self, output: crate::core::VoiceOutput) -> Option<MidiMsg> {
+    pub fn encode(&self, output: crate::core::VoiceOutput) -> Option<Encoded> {
         let channel = |voice: VoiceId| OUTPUT_CHANNELS.get(voice.0 as usize).copied();
         match output {
-            crate::core::VoiceOutput::NoteOn { voice, note, velocity } => {
-                Some(MidiMsg::ChannelVoice {
+            crate::core::VoiceOutput::NoteOn { voice, note, velocity } => Some(Encoded {
+                msb: MidiMsg::ChannelVoice {
                     channel: channel(voice)?,
                     msg: ChannelVoiceMsg::NoteOn { note, velocity },
-                })
-            }
-            crate::core::VoiceOutput::NoteOff { voice, note, velocity } => {
-                Some(MidiMsg::ChannelVoice {
+                },
+                lsb: None,
+            }),
+            crate::core::VoiceOutput::NoteOff { voice, note, velocity } => Some(Encoded {
+                msb: MidiMsg::ChannelVoice {
                     channel: channel(voice)?,
                     msg: ChannelVoiceMsg::NoteOff { note, velocity },
-                })
-            }
+                },
+                lsb: None,
+            }),
             crate::core::VoiceOutput::PitchBend { voice, amount } => {
                 let bend = (8192.0 + amount.clamp(-1.0, 1.0) * 8191.0)
                     .clamp(0.0, 16383.0) as u16;
-                Some(MidiMsg::ChannelVoice {
-                    channel: channel(voice)?,
-                    msg: ChannelVoiceMsg::PitchBend { bend },
+                Some(Encoded {
+                    msb: MidiMsg::ChannelVoice {
+                        channel: channel(voice)?,
+                        msg: ChannelVoiceMsg::PitchBend { bend },
+                    },
+                    lsb: None,
                 })
             }
             crate::core::VoiceOutput::Control { voice, slot, value } => {
                 let control = *OUTPUT_CC.get(voice.0 as usize)?.get(slot as usize)?;
-                Some(MidiMsg::ChannelVoice {
-                    channel: channel(voice)?,
-                    msg: ChannelVoiceMsg::ControlChange {
-                        control: ControlChange::CC {
-                            control,
-                            value: libm::roundf(value.clamp(0.0, 1.0) * 127.0) as u8,
+                let channel = channel(voice)?;
+                // 14-bit value split into a 7-bit MSB (the CC number itself)
+                // and a 7-bit LSB on the paired controller (control + 32).
+                let value = libm::roundf(value.clamp(0.0, 1.0) * 16383.0) as u16;
+                Some(Encoded {
+                    msb: MidiMsg::ChannelVoice {
+                        channel,
+                        msg: ChannelVoiceMsg::ControlChange {
+                            control: ControlChange::CC {
+                                control,
+                                value: (value >> 7) as u8,
+                            },
                         },
                     },
+                    lsb: Some(MidiMsg::ChannelVoice {
+                        channel,
+                        msg: ChannelVoiceMsg::ControlChange {
+                            control: ControlChange::CC {
+                                control: control + 32,
+                                value: (value & 0x7f) as u8,
+                            },
+                        },
+                    }),
                 })
             }
         }
     }
+
 }

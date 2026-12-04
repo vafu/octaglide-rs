@@ -38,6 +38,7 @@ impl Trace {
             .try_push(DataPoint {
                 value: 0.0,
                 is_duplicate: false,
+                is_real: false,
             })
             .is_ok()
         {}
@@ -71,6 +72,7 @@ mod tests {
         DataPoint {
             value,
             is_duplicate: false,
+            is_real: false,
         }
     }
 
