@@ -34,15 +34,18 @@ pub struct Options {
 pub const DEFAULT_PORT: &str = "octaglide";
 
 /// Colours assigned to plots that do not specify `--color`, in order.
+///
+/// Deliberately green-free: green is reserved for the real-event dots, so a
+/// green plot would make its own markers invisible.
 pub const PALETTE: [Rgb; 8] = [
-    Rgb { r: 0xff, g: 0x88, b: 0x00 },
-    Rgb { r: 0x88, g: 0xff, b: 0x44 },
-    Rgb { r: 0x44, g: 0xcc, b: 0xff },
-    Rgb { r: 0xff, g: 0x44, b: 0xcc },
-    Rgb { r: 0xff, g: 0xff, b: 0x44 },
-    Rgb { r: 0x44, g: 0xff, b: 0xcc },
-    Rgb { r: 0xff, g: 0x44, b: 0x44 },
-    Rgb { r: 0xcc, g: 0x88, b: 0xff },
+    Rgb { r: 0xff, g: 0x88, b: 0x00 }, // orange
+    Rgb { r: 0x44, g: 0xcc, b: 0xff }, // sky blue
+    Rgb { r: 0xff, g: 0x44, b: 0xcc }, // magenta
+    Rgb { r: 0xff, g: 0xff, b: 0x44 }, // yellow
+    Rgb { r: 0xcc, g: 0x88, b: 0xff }, // violet
+    Rgb { r: 0xff, g: 0x66, b: 0x33 }, // vermilion
+    Rgb { r: 0x55, g: 0xaa, b: 0xff }, // blue
+    Rgb { r: 0xff, g: 0xaa, b: 0xaa }, // rose
 ];
 
 #[derive(Debug, PartialEq, Eq)]
