@@ -13,24 +13,24 @@ impl Core {
         let mut voices = Vec::new();
         for index in 0..MAX_VOICES {
             let id = VoiceId(index as u8);
-            // Default patch: 0-1 LFOs, 2-3 empty Sequencing, 4-5 Voicing,
-            // 10-11 envelopes (MOD3/MOD4), 12-15 Reserved. Empty slots hold
-            // `Noop`.
+            // Default patch: 0-3 Sequencing (empty), 4-5 Voicing, 8-9 LFOs
+            // (MOD1/MOD2), 10-11 envelopes (MOD3/MOD4), 12-15 Reserved. Empty
+            // slots hold `Noop`. Mod N maps to CC N.
             voices
                 .push(Voice {
                     slots: [
-                        SlotConsumer::ModLane(ModLaneConsumer::lfo(id, 2)),
-                        SlotConsumer::ModLane(ModLaneConsumer::lfo(id, 3)),
+                        SlotConsumer::Noop(Noop),
+                        SlotConsumer::Noop(Noop),
                         SlotConsumer::Noop(Noop),
                         SlotConsumer::Noop(Noop),
                         SlotConsumer::Octave(Octave::new(id)),
                         SlotConsumer::Glider(Glider::new(id)),
                         SlotConsumer::Noop(Noop),
                         SlotConsumer::Noop(Noop),
-                        SlotConsumer::Noop(Noop),
-                        SlotConsumer::Noop(Noop),
-                        SlotConsumer::ModLane(ModLaneConsumer::envelope(id, 0)),
-                        SlotConsumer::ModLane(ModLaneConsumer::envelope(id, 1)),
+                        SlotConsumer::ModLane(ModLaneConsumer::lfo(id, 0)),
+                        SlotConsumer::ModLane(ModLaneConsumer::lfo(id, 1)),
+                        SlotConsumer::ModLane(ModLaneConsumer::envelope(id, 2)),
+                        SlotConsumer::ModLane(ModLaneConsumer::envelope(id, 3)),
                         SlotConsumer::Noop(Noop),
                         SlotConsumer::Noop(Noop),
                         SlotConsumer::Noop(Noop),

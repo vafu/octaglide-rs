@@ -1,4 +1,4 @@
-//! midi-scope: rolling MIDI monitor for a single CC or channel.
+//! midi-scope: rolling MIDI monitor, one row per CC/channel pair.
 
 mod acq;
 mod app;
@@ -9,8 +9,7 @@ mod trace;
 use ringbuf::{HeapRb, traits::Split};
 
 use acq::{Acquisition, SAMPLE_PERIOD, Sample};
-use app::ScopeApp;
-use cli::Mode;
+use app::{PlotState, ScopeApp};
 use midi::CcFilter;
 
 fn main() -> std::process::ExitCode {
@@ -18,14 +17,6 @@ fn main() -> std::process::ExitCode {
         Ok(options) => options,
         Err(error) => {
             eprintln!("{error}");
-            return std::process::ExitCode::from(2);
-        }
-    };
-
-    let (cc, channel) = match options.mode {
-        Mode::Cc { cc, channel } => (cc, channel),
-        Mode::Notes { .. } => {
-            eprintln!("midi-scope: --notes is not implemented yet");
             return std::process::ExitCode::from(2);
         }
     };
@@ -38,13 +29,22 @@ fn main() -> std::process::ExitCode {
             return std::process::ExitCode::FAILURE;
         }
     };
-    // MIDI callback -> acquisition: one atomic holding the newest value.
-    let latest = acq::latest_slot();
-    let callback_latest = latest.clone();
-    // Acquisition -> UI: the uniform display stream.
-    let (display_prod, display_cons) = HeapRb::<Sample>::new(acq::DISPLAY_CAPACITY).split();
 
-    let mut filter = CcFilter::new(cc, channel);
+    // One filter + latest-value slot + display ring per plot.
+    let mut filters: Vec<CcFilter> = options
+        .plots
+        .iter()
+        .map(|plot| CcFilter::new(plot.cc, plot.channel))
+        .collect();
+    let latests: Vec<acq::Latest> = options.plots.iter().map(|_| acq::latest_slot()).collect();
+    let callback_latests = latests.clone();
+    let mut display_prods = Vec::with_capacity(options.plots.len());
+    let mut display_cons = Vec::with_capacity(options.plots.len());
+    for _ in &options.plots {
+        let (prod, cons) = HeapRb::<Sample>::new(acq::DISPLAY_CAPACITY).split();
+        display_prods.push(prod);
+        display_cons.push(cons);
+    }
 
     let connection = midi::open(&options.port, move |_timestamp, bytes, _data| {
         let changes = midi::decode_control_changes(bytes);
@@ -57,26 +57,29 @@ fn main() -> std::process::ExitCode {
         }
 
         for change in &changes {
-            if let Some(point) = filter.classify(change) {
-                acq::publish(&callback_latest, point);
+            for (filter, latest) in filters.iter_mut().zip(&callback_latests) {
+                if let Some(point) = filter.classify(change) {
+                    acq::publish(latest, point);
+                }
             }
         }
     });
 
-    // Acquisition: fixed-rate sampling between the two rings.
-    std::thread::spawn(move || {
-        let mut acquisition = Acquisition::new(latest, display_prod);
-        let mut next = std::time::Instant::now();
-        loop {
-            acquisition.tick();
-            next += SAMPLE_PERIOD;
-            let sleep = next.saturating_duration_since(std::time::Instant::now());
-            std::thread::sleep(sleep);
-        }
-    });
+    // Acquisition: fixed-rate sampling between the two rings, one per plot.
+    for (latest, prod) in latests.into_iter().zip(display_prods) {
+        std::thread::spawn(move || {
+            let mut acquisition = Acquisition::new(latest, prod);
+            let mut next = std::time::Instant::now();
+            loop {
+                acquisition.tick();
+                next += SAMPLE_PERIOD;
+                let sleep = next.saturating_duration_since(std::time::Instant::now());
+                std::thread::sleep(sleep);
+            }
+        });
+    }
 
     let (connection, port_name, open_error) = match connection {
-        // ALSA reports "client:port name"; keep the trailing port label.
         Ok((connection, name)) => (
             Some(connection),
             name.rsplit(':').next().unwrap_or(&name).trim().to_owned(),
@@ -88,22 +91,24 @@ fn main() -> std::process::ExitCode {
         eprintln!("midi-scope: {error}");
     }
 
-    let title = format!(
-        "midi-scope {}",
-        match options.mode {
-            Mode::Cc { cc, channel } => format!("CC {cc} ch {}", channel + 1),
-            Mode::Notes { channel } => format!("notes ch {}", channel + 1),
-        }
-    );
+    let plots: Vec<PlotState> = options
+        .plots
+        .iter()
+        .zip(display_cons)
+        .map(|(plot, samples)| PlotState::new(*plot, samples))
+        .collect();
 
-    let mut scope = ScopeApp::new(options, display_cons, port_name);
+    let title = describe(&options, &port_name);
+    let rows = options.plots.len() as f32;
+
+    let mut scope = ScopeApp::new(options, plots, port_name);
     if let Some(error) = open_error {
         scope = scope.with_error(error);
     }
 
     let native_options = eframe::NativeOptions {
         viewport: eframe::egui::ViewportBuilder::default()
-            .with_inner_size([420.0, 140.0])
+            .with_inner_size([420.0, 120.0 * rows.max(1.0)])
             .with_always_on_top()
             .with_title(title),
         ..Default::default()
@@ -127,6 +132,16 @@ fn main() -> std::process::ExitCode {
     }
 }
 
+/// Window title for the configured plots.
+pub fn describe(options: &cli::Options, port_name: &str) -> String {
+    let labels: Vec<String> = options
+        .plots
+        .iter()
+        .map(|plot| format!("CC {} ch {}", plot.cc, plot.channel + 1))
+        .collect();
+    format!("midi-scope {} [{}]", labels.join(", "), port_name)
+}
+
 /// Prints just the message, no level or timestamp noise.
 fn bare_format(
     out: &mut dyn std::io::Write,
@@ -137,13 +152,9 @@ fn bare_format(
 }
 
 /// Starts a buffered stdout logger.
-///
-/// `BufferAndFlush` batches lines and flushes on a timer, so a burst of MIDI
-/// messages costs one write per interval instead of one syscall per line.
 fn init_logging(verbose: bool) -> Result<flexi_logger::LoggerHandle, flexi_logger::FlexiLoggerError> {
     use flexi_logger::{Logger, WriteMode};
 
-    // `try_with_str` takes a spec: "info" when monitoring, "off" for --quiet.
     let spec = if verbose { "info" } else { "off" };
     Logger::try_with_str(spec)?
         .log_to_stdout()

@@ -1,15 +1,12 @@
-//! Rolling scope window.
+//! Rolling scope window, one row per plot.
 
-use ringbuf::{
-    HeapCons,
-    traits::Consumer,
-};
+use ringbuf::{HeapCons, traits::Consumer};
 
 use eframe::egui::{self, Color32, Stroke};
 
 use crate::{
     acq::{DISPLAY_CAPACITY, Sample, WINDOW_SECS},
-    cli::{Mode, Options, Rgb},
+    cli::{Options, Plot},
     trace::Trace,
 };
 
@@ -17,30 +14,45 @@ use crate::{
 const FRAME_MS: u64 = 33;
 
 /// Half-width of the duplicate marker, in pixels.
-const MARKER_HALF: f32 = 6.0;
+const MARKER_HALF: f32 = 4.0;
 
 /// Stroke width for duplicate markers; thicker than the trace so they read.
-const MARKER_STROKE: f32 = 2.0;
+const MARKER_STROKE: f32 = 1.6;
 
 /// Radius of the green dot marking a real MIDI event.
-const REAL_DOT_RADIUS: f32 = 1.6;
+const REAL_DOT_RADIUS: f32 = 1.2;
 
-pub struct ScopeApp {
-    options: Options,
+/// One plot's input stream and rolling trace.
+pub struct PlotState {
+    pub plot: Plot,
     /// Ring B: uniform samples produced by the acquisition stage.
     samples: HeapCons<Sample>,
     /// What the plot draws: a fixed-rate ring of values.
     trace: Trace,
+}
+
+impl PlotState {
+    pub fn new(plot: Plot, samples: HeapCons<Sample>) -> Self {
+        Self {
+            plot,
+            samples,
+            trace: Trace::with_capacity(DISPLAY_CAPACITY),
+        }
+    }
+}
+
+pub struct ScopeApp {
+    options: Options,
+    plots: Vec<PlotState>,
     port_name: String,
     error: Option<String>,
 }
 
 impl ScopeApp {
-    pub fn new(options: Options, samples: HeapCons<Sample>, port_name: String) -> Self {
+    pub fn new(options: Options, plots: Vec<PlotState>, port_name: String) -> Self {
         Self {
             options,
-            samples,
-            trace: Trace::with_capacity(DISPLAY_CAPACITY),
+            plots,
             port_name,
             error: None,
         }
@@ -54,20 +66,17 @@ impl ScopeApp {
 
 impl eframe::App for ScopeApp {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
-        // Cap the frame rate. Without this egui repaints as fast as the GPU
-        // allows, which pins a core even when nothing changes.
         ui.ctx()
             .request_repaint_after(std::time::Duration::from_millis(FRAME_MS));
 
-        // Drain ring B into the display trace. Bounded and allocation-free:
-        // the acquisition stage guarantees a uniform sample rate, so the plot
-        // never depends on how bursty MIDI was.
-        while let Some(value) = self.samples.try_pop() {
-            self.trace.push(value);
+        // Drain each plot's ring into its display trace.
+        for state in &mut self.plots {
+            while let Some(value) = state.samples.try_pop() {
+                state.trace.push(value);
+            }
         }
 
         let title = describe(&self.options, &self.port_name);
-        let window = WINDOW_SECS;
 
         egui::Panel::top("header")
             .exact_size(18.0)
@@ -75,7 +84,7 @@ impl eframe::App for ScopeApp {
                 ui.horizontal_centered(|ui| {
                     ui.spacing_mut().item_spacing.x = 8.0;
                     ui.small(title);
-                    ui.small(format!("{window:.0}s"));
+                    ui.small(format!("{WINDOW_SECS:.0}s"));
                     if let Some(error) = &self.error {
                         ui.small(egui::RichText::new(error).color(Color32::RED));
                     }
@@ -83,25 +92,36 @@ impl eframe::App for ScopeApp {
             });
 
         egui::CentralPanel::default().show(ui, |ui| {
-            draw_plot(ui, &mut self.trace, self.options.color);
+            // Stack one plot row per configured lane.
+            let rows = self.plots.len().max(1);
+            let row_height = ui.available_height() / rows as f32;
+            for state in &mut self.plots {
+                let (response, painter) =
+                    ui.allocate_painter(egui::vec2(ui.available_width(), row_height), egui::Sense::hover());
+                draw_plot(&painter, response.rect, &mut state.trace, state.plot);
+                ui.add_space(2.0);
+            }
         });
     }
 }
 
-/// Window title for the configured mode.
+/// Window title for the configured plots.
 pub fn describe(options: &Options, port_name: &str) -> String {
-    match options.mode {
-        Mode::Cc { cc, channel } => format!("CC {cc}  ch {}  [{}]", channel + 1, port_name),
-        Mode::Notes { channel } => format!("notes  ch {}  [{}]", channel + 1, port_name),
-    }
+    let labels: Vec<String> = options
+        .plots
+        .iter()
+        .map(|plot| format!("CC {} ch {}", plot.cc, plot.channel + 1))
+        .collect();
+    format!("{}  [{}]", labels.join("  "), port_name)
 }
 
-fn draw_plot(ui: &mut egui::Ui, trace: &mut Trace, color: Rgb) {
-    let (response, painter) = ui.allocate_painter(ui.available_size(), egui::Sense::hover());
-    let rect = response.rect;
+fn draw_plot(painter: &egui::Painter, rect: egui::Rect, trace: &mut Trace, plot: Plot) {
     painter.rect_filled(rect, 0.0, Color32::from_rgb(8, 8, 10));
 
-    let stroke = Stroke::new(1.5, Color32::from_rgb(color.r, color.g, color.b));
+    let stroke = Stroke::new(
+        1.5,
+        Color32::from_rgb(plot.color.r, plot.color.g, plot.color.b),
+    );
 
     // Horizontal guides at 0, mid and full of the 14-bit range.
     let grid = Stroke::new(1.0, Color32::from_rgb(30, 30, 36));
@@ -146,7 +166,7 @@ fn draw_plot(ui: &mut egui::Ui, trace: &mut Trace, color: Rgb) {
     // A duplicate is drawn as an X: the source re-sent the value it already had.
     let marker_stroke = Stroke::new(MARKER_STROKE, Color32::from_rgb(255, 90, 90));
     for at in duplicates {
-        draw_marker(&painter, at, MARKER_HALF, marker_stroke);
+        draw_marker(painter, at, MARKER_HALF, marker_stroke);
     }
 }
 

@@ -18,8 +18,8 @@ const ROUTES: [(Channel, VoiceId); 8] = [
 ];
 
 const OUTPUT_CHANNELS: [Channel; 4] = [Channel::Ch1, Channel::Ch2, Channel::Ch3, Channel::Ch4];
-// Four modulation lanes per voice -> CC 3/4 (MOD3/MOD4) and CC 5/6 (MOD1/MOD2).
-const OUTPUT_CC: [[u8; 4]; 4] = [[3, 4, 5, 6], [3, 4, 5, 6], [3, 4, 5, 6], [3, 4, 5, 6]];
+// Four modulation lanes per voice. Mod N maps to CC N: MOD1..MOD4 -> CC 1..4.
+const OUTPUT_CC: [[u8; 4]; 4] = [[1, 2, 3, 4], [1, 2, 3, 4], [1, 2, 3, 4], [1, 2, 3, 4]];
 
 /// One semantic output encoded for the wire.
 ///
