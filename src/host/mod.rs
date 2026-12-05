@@ -73,7 +73,7 @@ async fn application() {
     tokio::task::spawn_local(button_task);
     tokio::task::spawn_local(midi_task);
 
-    log::info!("host simulator ready: 128x64 OLED, keys A/S/D/F, Q/E, shift, Z-M/comma, 1-5, U");
+    log::info!("host simulator ready: 128x64 OLED, keys A/S/D/F, Q/E, T, Z-M/comma, 1-5, U");
 
     // Push-based redraw: the UI signal fires only when `Controller::publish`
     // sees a changed snapshot, so a redraw costs one blit per actual change
@@ -167,7 +167,7 @@ fn map_key(key: Keycode) -> Option<HostKey> {
         Keycode::F => HostKey::Button(3),
         Keycode::Q => HostKey::EncoderCcw,
         Keycode::E => HostKey::EncoderCw,
-        Keycode::LShift | Keycode::RShift => HostKey::EncoderClick,
+        Keycode::T => HostKey::EncoderClick,
         Keycode::Z => HostKey::SliderDown(0),
         Keycode::X => HostKey::SliderUp(0),
         Keycode::C => HostKey::SliderDown(1),

@@ -147,6 +147,7 @@ pub fn morph_wave(pos: f32, phase: f32) -> f32 {
 pub struct Lfo {
     params: LfoParams,
     phase: f32,
+    looping: bool,
 }
 
 impl Lfo {
@@ -154,6 +155,7 @@ impl Lfo {
         Self {
             params: LfoParams::INITIAL,
             phase: 0.0,
+            looping: true,
         }
     }
 
@@ -210,10 +212,18 @@ impl Modulation for Lfo {
         // The LFO ignores the gate; it free-runs once started.
     }
 
+    fn set_looping(&mut self, looping: bool) {
+        self.looping = looping;
+    }
+
     fn advance(&mut self, delta_ms: u32) -> Option<f32> {
         let seconds = delta_ms as f32 / 1000.0;
         self.phase += self.params.rate_hz() * seconds;
         if self.phase >= 1.0 {
+            if !self.looping {
+                // A one-shot trigger runs a single cycle, then reports done.
+                return None;
+            }
             self.phase -= libm::floorf(self.phase);
         }
         Some(self.params.level(self.phase))

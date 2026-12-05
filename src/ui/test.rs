@@ -300,3 +300,15 @@ fn encoder_held_targets_the_secondary_axis() {
         })
     ));
 }
+
+#[test]
+fn secondary_turn_does_not_cycle_section_on_release() {
+    let mut ui = controller();
+    // Hold encoder, turn (secondary), release: section must be unchanged.
+    ui.handle(UiEvent::EncoderClick { pressed: true }, None);
+    let mut snap = snapshot_with_mode(0, 4);
+    snap.mode_counts[1] = 3;
+    ui.handle(UiEvent::Encoder { increment: true }, Some(snap));
+    ui.handle(UiEvent::EncoderClick { pressed: false }, None);
+    assert_eq!(Section::of(ui.selected().slot), Section::Modulation);
+}

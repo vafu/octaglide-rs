@@ -139,6 +139,11 @@ impl Controller {
                     ModeAxis::Main => 0,
                     ModeAxis::Secondary => 1,
                 };
+                // A turn while the encoder is held was used for the secondary
+                // axis, so releasing the encoder must not also cycle sections.
+                if self.encoder_held {
+                    self.encoder_used = true;
+                }
                 let count = snapshot
                     .as_ref()
                     .map_or(0, |snapshot| snapshot.mode_counts[index]);

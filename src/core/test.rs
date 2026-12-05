@@ -328,8 +328,10 @@ fn trigger_fields_agree_with_helpers() {
 #[test]
 fn lfo_mode_free_runs_bipolar_around_mid() {
     let mut lane = ModLaneConsumer::envelope(VoiceId(0), 0);
-    // Mode 3 is the LFO; switching starts it (free-running).
+    // Mode 3 is the LFO. With the default note-once trigger it waits for a
+    // note, so switch to a free-running trigger to start it.
     lane.set_mode(super::ModeAxis::Main, 3);
+    lane.set_mode(super::ModeAxis::Secondary, Trigger::FREE_LOOP.index());
     assert_eq!(lane.mode_count(super::ModeAxis::Main), 4);
     assert_eq!(lane.mode_index(super::ModeAxis::Main), 3);
 
@@ -349,12 +351,22 @@ fn lfo_mode_free_runs_bipolar_around_mid() {
 }
 
 #[test]
-fn switching_back_to_envelope_waits_for_a_note() {
+fn shape_switch_preserves_trigger() {
+    // A free-running trigger keeps running across a shape switch; a
+    // note-triggered one keeps waiting for a note.
     let mut lane = ModLaneConsumer::envelope(VoiceId(0), 0);
-    lane.set_mode(super::ModeAxis::Main, 3); // LFO, running
+    lane.set_mode(super::ModeAxis::Secondary, Trigger::FREE_LOOP.index());
+    lane.set_mode(super::ModeAxis::Main, 3); // LFO, free-running
     assert!(lane.advance(5).is_some());
-    lane.set_mode(super::ModeAxis::Main, 0); // back to AD envelope, no note held
-    assert!(lane.advance(5).is_none(), "envelope idles until a note starts it");
+    lane.set_mode(super::ModeAxis::Main, 0); // AD envelope, still free-running
+    assert!(lane.advance(5).is_some(), "free-running trigger persists across shapes");
+}
+
+#[test]
+fn note_triggered_lfo_waits_for_a_note() {
+    let mut lane = ModLaneConsumer::envelope(VoiceId(0), 0);
+    lane.set_mode(super::ModeAxis::Main, 3); // LFO, default NOTE_ONCE
+    assert!(lane.advance(5).is_none(), "note-triggered LFO idles until a note");
 }
 
 #[test]

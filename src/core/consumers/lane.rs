@@ -85,6 +85,8 @@ impl ModLaneConsumer {
     }
 
     fn begin(&mut self) {
+        let loops = self.trigger.loops();
+        self.shape_mut().set_looping(loops);
         self.shape_mut().start();
         self.running = true;
     }
@@ -95,9 +97,12 @@ impl ModLaneConsumer {
         }
         self.mode = index;
         self.shape = Shape::new(index);
-        // Start the new shape: the LFO free-runs; an envelope only starts if a
-        // note is currently held.
-        if self.is_lfo() || self.gate_open {
+        let loops = self.trigger.loops();
+        self.shape_mut().set_looping(loops);
+        // The trigger policy is independent of the shape type: a free-running
+        // trigger starts immediately, a note-triggered one waits for a note
+        // (or resumes if one is already held).
+        if !self.trigger.note_triggered() || self.gate_open {
             self.begin();
         } else {
             self.running = false;
@@ -207,6 +212,7 @@ impl Switchable for ModLaneConsumer {
             ModeAxis::Secondary => {
                 let trigger = Trigger::from_index(index);
                 self.trigger = trigger;
+                self.shape_mut().set_looping(trigger.loops());
                 if !trigger.note_triggered() && !self.running {
                     self.begin();
                 }

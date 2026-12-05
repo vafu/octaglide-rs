@@ -150,5 +150,10 @@ pub trait Modulation: Controllable {
 
     fn gate(&mut self, open: bool);
 
+    /// Tells the shape whether its trigger loops. Shapes that can run a single
+    /// bounded cycle (the LFO) use this to decide when to report completion;
+    /// shapes with intrinsic structure (the envelope) ignore it.
+    fn set_looping(&mut self, _looping: bool) {}
+
     fn advance(&mut self, delta_ms: u32) -> Option<f32>;
 }
