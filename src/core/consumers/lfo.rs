@@ -34,7 +34,8 @@ impl LfoControl {
     }
 }
 
-/// Waveform choices, selected by the Shape slider.
+/// Number of base waveforms in the shape table. The Shape slider morphs
+/// continuously between adjacent entries.
 pub const SHAPE_COUNT: u8 = 4;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -71,8 +72,12 @@ impl LfoParams {
         self.base_hz() * self.multiplier()
     }
 
-    pub fn shape_index(&self) -> u8 {
-        ((self.shape as u16 * SHAPE_COUNT as u16) / 128) as u8
+    /// Continuous position across the shape table: 0..=(SHAPE_COUNT-1).
+    ///
+    /// The Shape slider morphs between adjacent base waves, so 0 is pure sine,
+    /// ~1.33 is sine/triangle blend, 2 is saw, 3 is square, etc.
+    pub fn shape_position(&self) -> f32 {
+        self.shape as f32 / 127.0 * (SHAPE_COUNT - 1) as f32
     }
 
     /// Bipolar amplitude in 0.0..=0.5.
@@ -91,7 +96,7 @@ impl LfoParams {
 
     /// The bipolar waveform value in -1.0..=1.0 at `phase` (any real).
     pub fn wave(&self, phase: f32) -> f32 {
-        wave(self.shape_index(), phase)
+        morph_wave(self.shape_position(), phase)
     }
 
     /// The output level in 0.0..=1.0, clamped (rectified) at the rails.
@@ -120,6 +125,22 @@ pub fn wave(shape: u8, phase: f32) -> f32 {
         // Sine.
         _ => libm::sinf(core::f32::consts::TAU * p),
     }
+}
+
+/// The bipolar waveform at a continuous table position, crossfading the two
+/// adjacent base waves (`pos` in 0..=(SHAPE_COUNT-1)).
+pub fn morph_wave(pos: f32, phase: f32) -> f32 {
+    let max = (SHAPE_COUNT - 1) as f32;
+    let pos = pos.clamp(0.0, max);
+    let lo = libm::floorf(pos) as u8;
+    let frac = pos - lo as f32;
+    let a = wave(lo, phase);
+    if frac <= f32::EPSILON {
+        return a;
+    }
+    let hi = (lo + 1).min(SHAPE_COUNT - 1);
+    let b = wave(hi, phase);
+    a + (b - a) * frac
 }
 
 #[derive(Debug)]
@@ -273,5 +294,45 @@ mod tests {
         params.speed_mult = 127;
         let fast = params.rate_hz();
         assert!((fast / slow - 32.0).abs() < 0.5, "max multiplier is 32x");
+    }
+}
+
+#[cfg(test)]
+mod morph_tests {
+    use super::*;
+
+    #[test]
+    fn integer_positions_match_base_waves() {
+        for shape in 0..SHAPE_COUNT {
+            for i in 0..64 {
+                let phase = i as f32 / 64.0;
+                let morphed = morph_wave(shape as f32, phase);
+                let base = wave(shape, phase);
+                assert!((morphed - base).abs() < 1e-4, "shape {shape} at {phase}");
+            }
+        }
+    }
+
+    #[test]
+    fn morphing_is_between_neighbours() {
+        // At pos 0.5, every sample lies between the sine and triangle values.
+        for i in 0..64 {
+            let phase = i as f32 / 64.0;
+            let s = wave(0, phase);
+            let t = wave(1, phase);
+            let m = morph_wave(0.5, phase);
+            let lo = s.min(t) - 1e-4;
+            let hi = s.max(t) + 1e-4;
+            assert!(m >= lo && m <= hi, "phase {phase}: {m} not in [{lo},{hi}]");
+        }
+    }
+
+    #[test]
+    fn shape_slider_spans_the_table() {
+        let mut params = LfoParams::INITIAL;
+        params.shape = 0;
+        assert!((params.shape_position() - 0.0).abs() < 1e-4);
+        params.shape = 127;
+        assert!(((params.shape_position()) - (SHAPE_COUNT - 1) as f32).abs() < 1e-3);
     }
 }
