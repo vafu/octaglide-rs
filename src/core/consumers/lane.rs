@@ -1,22 +1,54 @@
 //! A modulation lane: the slot occupant that owns trigger policy and timing.
 //!
-//! The lane is the only thing that interprets [`Trigger`]. It drives one shape
-//! — an envelope (AD/AR/ADSR) or an LFO — and emits that shape's level as a
-//! `VoiceOutput::Control` on its output slot. Envelope and LFO share one mode
-//! space: modes 0..=2 are the envelope types, mode 3 is the LFO.
+//! The lane is the only thing that interprets [`Trigger`]. It drives one
+//! [`Modulation`] shape and emits that shape's level as a
+//! `VoiceOutput::Control` on its output slot. Shapes are modes: the Main axis
+//! selects which modulation (AD, AR, ADSR, LFO); the Secondary axis selects the
+//! trigger policy.
 
 use crate::core::{
-    Controllable, Consumer, Input, Modulation, OutputEvents, Routing, Timed, Trigger, VoiceId,
-    VoiceOutput,
+    Controllable, Consumer, Input, ModeAxis, Modulation, OutputEvents, Routing, Switchable,
+    Timed, Trigger, VoiceId, VoiceOutput,
 };
 
-use super::envelope::Envelope;
+use super::envelope::{Envelope, EnvelopeMode};
 use super::lfo::Lfo;
 
-/// Total selectable modes: AD, AR, ADSR, LFO.
-const MODE_COUNT: u8 = 4;
-/// Mode index of the LFO shape.
+/// Main-axis count: AD, AR, ADSR, LFO.
+const SHAPE_COUNT: u8 = 4;
+/// Main-axis index of the LFO.
 const LFO_MODE: u8 = 3;
+
+/// The shapes the lane can drive. Each is a distinct modulation (mode).
+#[derive(Debug)]
+enum Shape {
+    Ad(Envelope),
+    Ar(Envelope),
+    Adsr(Envelope),
+    Lfo(Lfo),
+}
+
+impl Shape {
+    fn new(index: u8) -> Self {
+        match index {
+            LFO_MODE => Shape::Lfo(Lfo::new()),
+            1 => Shape::Ar(Envelope::with_mode(EnvelopeMode::Ar)),
+            2 => Shape::Adsr(Envelope::with_mode(EnvelopeMode::Adsr)),
+            _ => Shape::Ad(Envelope::with_mode(EnvelopeMode::Ad)),
+        }
+    }
+
+    fn is_lfo(&self) -> bool {
+        matches!(self, Shape::Lfo(_))
+    }
+
+    fn modulation_mut(&mut self) -> &mut dyn Modulation {
+        match self {
+            Shape::Ad(e) | Shape::Ar(e) | Shape::Adsr(e) => e,
+            Shape::Lfo(l) => l,
+        }
+    }
+}
 
 /// Owns the shapes plus the trigger policy and timing that drive them.
 #[derive(Debug)]
@@ -24,9 +56,8 @@ pub struct ModLaneConsumer {
     voice: VoiceId,
     output_slot: u8,
     trigger: Trigger,
-    envelope: Envelope,
-    lfo: Lfo,
-    /// Active mode: 0=AD, 1=AR, 2=ADSR, 3=LFO.
+    shape: Shape,
+    /// Main-axis index: 0=AD, 1=AR, 2=ADSR, 3=LFO.
     mode: u8,
     running: bool,
     gate_open: bool,
@@ -38,8 +69,7 @@ impl ModLaneConsumer {
             voice,
             output_slot,
             trigger: Trigger::NOTE_ONCE,
-            envelope: Envelope::new(),
-            lfo: Lfo::new(),
+            shape: Shape::Ad(Envelope::new()),
             mode: 0,
             running: false,
             gate_open: false,
@@ -47,15 +77,11 @@ impl ModLaneConsumer {
     }
 
     fn is_lfo(&self) -> bool {
-        self.mode == LFO_MODE
+        self.shape.is_lfo()
     }
 
     fn shape_mut(&mut self) -> &mut dyn Modulation {
-        if self.is_lfo() {
-            &mut self.lfo
-        } else {
-            &mut self.envelope
-        }
+        self.shape.modulation_mut()
     }
 
     fn begin(&mut self) {
@@ -63,11 +89,18 @@ impl ModLaneConsumer {
         self.running = true;
     }
 
-    /// Sets the trigger policy. Kept separate from slider control slots.
-    pub fn set_trigger(&mut self, trigger: Trigger) {
-        self.trigger = trigger;
-        if !trigger.note_triggered() && !self.running {
+    fn select_shape(&mut self, index: u8) {
+        if index == self.mode {
+            return;
+        }
+        self.mode = index;
+        self.shape = Shape::new(index);
+        // Start the new shape: the LFO free-runs; an envelope only starts if a
+        // note is currently held.
+        if self.is_lfo() || self.gate_open {
             self.begin();
+        } else {
+            self.running = false;
         }
     }
 }
@@ -83,13 +116,9 @@ impl Consumer for ModLaneConsumer {
                     Routing::Forward
                 }
             }
-            Input::ModeSet { index, .. } => {
-                if index < MODE_COUNT {
-                    self.set_mode(index);
-                    Routing::Consumed
-                } else {
-                    Routing::Forward
-                }
+            Input::ModeSet { axis, index, .. } => {
+                self.set_mode(axis, index);
+                Routing::Consumed
             }
             _ => Routing::Forward,
         }
@@ -146,47 +175,41 @@ impl Timed for ModLaneConsumer {
 
 impl Controllable for ModLaneConsumer {
     fn control_slot_value(&self, slot: u8) -> Option<f32> {
-        if self.is_lfo() {
-            self.lfo.control_slot_value(slot)
-        } else {
-            self.envelope.control_slot_value(slot)
+        match &self.shape {
+            Shape::Ad(e) | Shape::Ar(e) | Shape::Adsr(e) => e.control_slot_value(slot),
+            Shape::Lfo(l) => l.control_slot_value(slot),
         }
     }
 
     fn set_control(&mut self, slot: u8, value: f32) {
-        if self.is_lfo() {
-            self.lfo.set_control(slot, value);
-        } else {
-            self.envelope.set_control(slot, value);
+        self.shape_mut().set_control(slot, value);
+    }
+}
+
+impl Switchable for ModLaneConsumer {
+    fn mode_count(&self, axis: ModeAxis) -> u8 {
+        match axis {
+            ModeAxis::Main => SHAPE_COUNT,
+            ModeAxis::Secondary => Trigger::COUNT,
         }
     }
 
-    fn mode_count(&self) -> u8 {
-        MODE_COUNT
+    fn mode_index(&self, axis: ModeAxis) -> u8 {
+        match axis {
+            ModeAxis::Main => self.mode,
+            ModeAxis::Secondary => self.trigger.index(),
+        }
     }
 
-    fn mode_index(&self) -> u8 {
-        self.mode
-    }
-
-    fn set_mode(&mut self, index: u8) {
-        if index >= MODE_COUNT {
-            return;
-        }
-        let changed = index != self.mode;
-        self.mode = index;
-        if index < LFO_MODE {
-            self.envelope.set_mode(index);
-        }
-        if changed {
-            // Start the newly active shape: the LFO free-runs; an envelope
-            // only starts if a note is currently held.
-            if self.is_lfo() {
-                self.begin();
-            } else if self.gate_open {
-                self.begin();
-            } else {
-                self.running = false;
+    fn set_mode(&mut self, axis: ModeAxis, index: u8) {
+        match axis {
+            ModeAxis::Main => self.select_shape(index),
+            ModeAxis::Secondary => {
+                let trigger = Trigger::from_index(index);
+                self.trigger = trigger;
+                if !trigger.note_triggered() && !self.running {
+                    self.begin();
+                }
             }
         }
     }

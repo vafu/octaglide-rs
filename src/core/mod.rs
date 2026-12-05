@@ -16,7 +16,9 @@ pub use self::clock::Clock;
 pub use self::consumers::{
     Consumer, ConsumerKind, Routing, SlotConsumer, CONTROL_SLOTS,
 };
-pub use self::modulator::{Controllable, Gate, Modulation, NoteRole, Timed, Trigger};
+pub use self::modulator::{
+    Controllable, Gate, ModeAxis, Modulation, NoteRole, Switchable, Timed, Trigger,
+};
 pub use self::consumers::envelope::params::{
     EnvelopeMode, EnvelopeParams, EnvelopeStageParams,
 };
@@ -52,7 +54,7 @@ pub enum Input {
     Note(NoteTransition),
     ControlUpdate { voice: VoiceId, slot: u8, control: u8, value: f32 },
     /// Select one of a consumer's modes by index. The UI owns wrapping.
-    ModeSet { voice: VoiceId, slot: u8, index: u8 },
+    ModeSet { voice: VoiceId, slot: u8, axis: ModeAxis, index: u8 },
 }
 
 /// Maximum semantic outputs passed between consumers in one step.
@@ -87,9 +89,10 @@ pub struct Selection {
 pub struct ConsumerSnapshot {
     pub kind: ConsumerKind,
     pub controls: [Option<f32>; CONTROL_SLOTS],
-    pub mode: u8,
-    /// How many modes the consumer offers; zero means mode selection is moot.
-    pub mode_count: u8,
+    /// Selected index on [Main, Secondary].
+    pub modes: [u8; 2],
+    /// Selectable count on [Main, Secondary]; zero means not switchable.
+    pub mode_counts: [u8; 2],
 }
 
 #[cfg(test)]

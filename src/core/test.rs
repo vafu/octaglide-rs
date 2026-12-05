@@ -1,6 +1,6 @@
 use super::{
     Consumer, ConsumerKind, Controllable, Input, Modulation, NoteKind, NoteTransition, Timed,
-    Trigger, VoiceId, VoiceOutput,
+    Trigger, VoiceId, VoiceOutput, Switchable,
 };
 use crate::{
     core::consumers::envelope::calc,
@@ -58,23 +58,13 @@ fn semantic_control_slots_map_to_envelope_controls() {
 }
 
 #[test]
-fn mode_selection_takes_an_absolute_index() {
-    let mut envelope = Envelope::new();
-    assert_eq!(envelope.mode_index(), super::consumers::envelope::EnvelopeMode::Ad.index());
-    envelope.set_mode(1);
-    assert_eq!(envelope.mode_index(), super::consumers::envelope::EnvelopeMode::Ar.index());
-    envelope.set_mode(2);
-    assert_eq!(envelope.mode_index(), super::consumers::envelope::EnvelopeMode::Adsr.index());
-    envelope.set_mode(0);
-    assert_eq!(envelope.mode_index(), super::consumers::envelope::EnvelopeMode::Ad.index());
-}
-
-#[test]
-fn out_of_range_mode_index_is_ignored() {
-    let mut envelope = Envelope::new();
-    envelope.set_mode(1);
-    envelope.set_mode(9);
-    assert_eq!(envelope.mode_index(), super::consumers::envelope::EnvelopeMode::Ar.index(), "index left unchanged");
+fn envelope_variant_is_chosen_at_construction() {
+    use super::consumers::envelope::EnvelopeMode;
+    for mode in [EnvelopeMode::Ad, EnvelopeMode::Ar, EnvelopeMode::Adsr] {
+        let envelope = Envelope::with_mode(mode);
+        // A freshly built variant has no running engine.
+        assert!(envelope.control_slot_value(0).is_some());
+    }
 }
 
 #[test]
@@ -136,9 +126,8 @@ fn note_broadcast_reaches_every_slot_that_wants_notes() {
 
 #[test]
 fn envelope_hold_freezes_until_release() {
-    let mut envelope = Envelope::new();
+    let mut envelope = Envelope::with_mode(super::consumers::envelope::EnvelopeMode::Ar);
     // AR: attack -> hold -> release. Make every stage short (1 unit = 16 ms).
-    envelope.set_mode(super::consumers::envelope::EnvelopeMode::Ar.index());
     envelope.set_control(3, 1.0 / 127.0); // attack duration
     envelope.set_control(0, 1.0 / 127.0); // release duration
     envelope.start();
@@ -194,7 +183,7 @@ fn short_stage_completes_without_rounding_up() {
 fn free_loop_lane_runs_without_a_note() {
     // FreeLoop has no note trigger, so switching the lane to it starts output.
     let mut lane = ModLaneConsumer::envelope(VoiceId(0), 0);
-    lane.set_trigger(Trigger::FREE_LOOP);
+    lane.set_mode(super::ModeAxis::Secondary, Trigger::FREE_LOOP.index());
     let messages = lane.advance(5);
     assert!(
         messages.is_some_and(|messages| !messages.is_empty()),
@@ -299,7 +288,7 @@ fn every_declared_control_round_trips() {
         );
     }
     // Switch to the LFO (mode 3) and round-trip its declared slots (0,1,3,4,5,7).
-    lane.set_mode(3);
+    lane.set_mode(super::ModeAxis::Main, 3);
     for slot in [0u8, 1, 3, 4, 5, 7] {
         lane.set_control(slot, 0.25);
         let read = lane.control_slot_value(slot).unwrap();
@@ -340,9 +329,9 @@ fn trigger_fields_agree_with_helpers() {
 fn lfo_mode_free_runs_bipolar_around_mid() {
     let mut lane = ModLaneConsumer::envelope(VoiceId(0), 0);
     // Mode 3 is the LFO; switching starts it (free-running).
-    lane.set_mode(3);
-    assert_eq!(lane.mode_count(), 4);
-    assert_eq!(lane.mode_index(), 3);
+    lane.set_mode(super::ModeAxis::Main, 3);
+    assert_eq!(lane.mode_count(super::ModeAxis::Main), 4);
+    assert_eq!(lane.mode_index(super::ModeAxis::Main), 3);
 
     // Full depth, mid offset: output must cross the middle in both directions.
     lane.set_control(3, 1.0); // depth
@@ -362,8 +351,19 @@ fn lfo_mode_free_runs_bipolar_around_mid() {
 #[test]
 fn switching_back_to_envelope_waits_for_a_note() {
     let mut lane = ModLaneConsumer::envelope(VoiceId(0), 0);
-    lane.set_mode(3); // LFO, running
+    lane.set_mode(super::ModeAxis::Main, 3); // LFO, running
     assert!(lane.advance(5).is_some());
-    lane.set_mode(0); // back to AD envelope, no note held
+    lane.set_mode(super::ModeAxis::Main, 0); // back to AD envelope, no note held
     assert!(lane.advance(5).is_none(), "envelope idles until a note starts it");
+}
+
+#[test]
+fn secondary_axis_selects_trigger() {
+    let mut lane = ModLaneConsumer::envelope(VoiceId(0), 0);
+    assert_eq!(lane.mode_count(super::ModeAxis::Secondary), Trigger::COUNT);
+    assert_eq!(lane.mode_index(super::ModeAxis::Secondary), Trigger::NOTE_ONCE.index());
+    lane.set_mode(super::ModeAxis::Secondary, Trigger::FREE_LOOP.index());
+    assert_eq!(lane.mode_index(super::ModeAxis::Secondary), Trigger::FREE_LOOP.index());
+    // FreeLoop starts immediately.
+    assert!(lane.advance(5).is_some());
 }

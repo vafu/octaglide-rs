@@ -85,10 +85,12 @@ impl Trigger {
     pub const COUNT: u8 = 3;
 }
 
-/// Parameter and mode surface shared by consumers and modulation shapes.
+/// Parameter surface shared by consumers and modulation shapes.
 ///
 /// The UI addresses a consumer's parameters by slot; both a slot occupant and
-/// the shape it delegates to expose the same surface.
+/// the shape it delegates to expose the same surface. Modes are a separate
+/// capability ([`Switchable`]) because a modulation *is* a mode, not a thing
+/// with modes.
 #[enum_dispatch]
 pub trait Controllable {
     /// Current normalized value of a control slot, if the slot is declared.
@@ -98,19 +100,32 @@ pub trait Controllable {
 
     /// Applies a normalized control value. Undeclared slots are ignored.
     fn set_control(&mut self, _slot: u8, _value: f32) {}
+}
 
-    /// Number of selectable modes; zero means mode selection is moot.
-    fn mode_count(&self) -> u8 {
+/// Which selectable axis an encoder turn addresses.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ModeAxis {
+    /// Plain encoder turn: the primary selection (e.g. shape).
+    Main,
+    /// Encoder-held turn: the secondary selection (e.g. trigger).
+    Secondary,
+}
+
+/// A consumer whose selection is switchable across one or more mode axes.
+///
+/// The UI wraps indices; a consumer reports counts and applies absolute
+/// indices. An axis with a zero count is not switchable.
+#[enum_dispatch]
+pub trait Switchable {
+    fn mode_count(&self, _axis: ModeAxis) -> u8 {
         0
     }
 
-    /// Currently selected mode, as an index into `mode_count`.
-    fn mode_index(&self) -> u8 {
+    fn mode_index(&self, _axis: ModeAxis) -> u8 {
         0
     }
 
-    /// Selects a mode by index. Out-of-range indices are ignored.
-    fn set_mode(&mut self, _index: u8) {}
+    fn set_mode(&mut self, _axis: ModeAxis, _index: u8) {}
 }
 
 /// A slot occupant that produces timed output.

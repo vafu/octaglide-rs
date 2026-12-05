@@ -1,6 +1,6 @@
 use super::{
     Consumer, Controllable, Gate, Input, NoteKind, NoteRole, NoteTransition, OutputEvents,
-    Routing, SlotConsumer, Timed, Voice, VoiceOutput,
+    Routing, SlotConsumer, Switchable, Timed, Voice, VoiceOutput,
 };
 
 impl Voice {
@@ -97,8 +97,14 @@ impl SlotConsumer {
         super::ConsumerSnapshot {
             kind: self.kind(),
             controls,
-            mode: self.mode_index(),
-            mode_count: self.mode_count(),
+            modes: [
+                self.mode_index(super::ModeAxis::Main),
+                self.mode_index(super::ModeAxis::Secondary),
+            ],
+            mode_counts: [
+                self.mode_count(super::ModeAxis::Main),
+                self.mode_count(super::ModeAxis::Secondary),
+            ],
         }
     }
 

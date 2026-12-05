@@ -2,11 +2,11 @@
 
 use crate::core::{
     Consumer, Controllable, Input, NoteKind, NoteRole, NoteTransition, OutputEvents, Routing,
-    Timed, VoiceId, VoiceOutput,
+    Switchable, Timed, VoiceId, VoiceOutput,
 };
 
 pub mod params;
-pub use self::params::{GlideMode, GlideParams};
+pub use self::params::GlideParams;
 
 const FALLBACK_BEND_RANGE_SEMITONES: f32 = 1.0;
 
@@ -105,14 +105,6 @@ impl Glider {
                 ((self.params.bend_range_semitones - 1.0) / 23.0).clamp(0.0, 1.0)
             }
             GlideControl::Duration => self.params.duration_ms as f32 / 4000.0,
-        }
-    }
-
-    fn mode(&self) -> GlideMode {
-        if self.params.enabled {
-            GlideMode::Enabled
-        } else {
-            GlideMode::Disabled
         }
     }
 
@@ -241,14 +233,6 @@ impl Consumer for Glider {
                     Routing::Forward
                 }
             }
-            Input::ModeSet { index, .. } => {
-                if index < GlideMode::COUNT {
-                    self.set_mode(index);
-                    Routing::Consumed
-                } else {
-                    Routing::Forward
-                }
-            }
             _ => Routing::Forward,
         }
     }
@@ -269,23 +253,9 @@ impl Controllable for Glider {
         }
     }
 
-    fn mode_count(&self) -> u8 {
-        GlideMode::COUNT
-    }
-
-    fn mode_index(&self) -> u8 {
-        self.mode().index()
-    }
-
-    fn set_mode(&mut self, index: u8) {
-        if index < GlideMode::COUNT {
-            self.params.enabled = matches!(GlideMode::from_index(index), GlideMode::Enabled);
-            if !self.params.enabled {
-                self.slide = None;
-            }
-        }
-    }
 }
+
+impl Switchable for Glider {}
 
 impl Timed for Glider {
     fn advance(&mut self, delta_ms: u32) -> Option<OutputEvents> {

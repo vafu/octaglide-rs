@@ -2,7 +2,7 @@
 
 use crate::core::{
     Consumer, Controllable, Input, NoteKind, NoteRole, NoteTransition, OutputEvents, Routing,
-    Timed, VoiceId, VoiceOutput,
+    Switchable, Timed, VoiceId, VoiceOutput,
 };
 
 /// Shift in semitones, normalized across the full ±48 range.
@@ -103,3 +103,5 @@ impl Controllable for Octave {
 }
 
 impl Timed for Octave {}
+
+impl Switchable for Octave {}

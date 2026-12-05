@@ -1,7 +1,7 @@
 use heapless::Vec;
 
 use crate::{
-    core::{ConsumerSnapshot, Input, Selection, VoiceId, MAX_VOICES},
+    core::{ConsumerSnapshot, Input, ModeAxis, Selection, VoiceId, MAX_VOICES},
     ui::{DisplaySnapshot, UiWriter},
 };
 
@@ -108,7 +108,7 @@ impl Controller {
                     return updates;
                 };
                 let alternate = self.encoder_held;
-                let mode = snapshot.as_ref().map_or(0, |snapshot| snapshot.mode);
+                let mode = snapshot.as_ref().map_or(0, |snapshot| snapshot.modes[0]);
                 let Some(slot) = control_slot(slot_index, alternate, mode) else {
                     return updates;
                 };
@@ -130,9 +130,20 @@ impl Controller {
             UiEvent::Encoder { increment } => {
                 // Wrapping is a UI concern: core only ever receives an
                 // absolute mode index.
-                let count = snapshot.as_ref().map_or(0, |snapshot| snapshot.mode_count);
+                let axis = if self.encoder_held {
+                    ModeAxis::Secondary
+                } else {
+                    ModeAxis::Main
+                };
+                let index = match axis {
+                    ModeAxis::Main => 0,
+                    ModeAxis::Secondary => 1,
+                };
+                let count = snapshot
+                    .as_ref()
+                    .map_or(0, |snapshot| snapshot.mode_counts[index]);
                 if count > 0 {
-                    let current = snapshot.as_ref().map_or(0, |snapshot| snapshot.mode);
+                    let current = snapshot.as_ref().map_or(0, |snapshot| snapshot.modes[index]);
                     let next = if increment {
                         (current + 1) % count
                     } else {
@@ -142,6 +153,7 @@ impl Controller {
                         .push(Input::ModeSet {
                             voice: self.selected.voice,
                             slot: self.selected.slot,
+                            axis,
                             index: next,
                         })
                         .ok();

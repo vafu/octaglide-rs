@@ -51,7 +51,7 @@ pub trait Consumer: Controllable {
 }
 
 /// The 16 consumers of one voice: four sections of four slots.
-#[enum_dispatch(Consumer, Timed, Controllable)]
+#[enum_dispatch(Consumer, Timed, Controllable, Switchable)]
 #[derive(Debug)]
 pub enum SlotConsumer {
     Noop(Noop),

@@ -29,8 +29,8 @@ pub fn model(snapshot: &ConsumerSnapshot) -> Option<UiModel> {
                 as u8,
         })),
         ConsumerKind::ModTrigger => Some(UiModel::ModTrigger(ModTriggerUi {
-            name: if snapshot.mode == LFO_MODE { "LFO" } else { "Envelope" },
-            shape: if snapshot.mode == LFO_MODE {
+            name: if snapshot.modes[MAIN] == LFO_MODE { "LFO" } else { "Envelope" },
+            shape: if snapshot.modes[MAIN] == LFO_MODE {
                 ShapeUi::Lfo(LfoParams {
                     speed: u8_value(snapshot.controls[0]),
                     shape: u8_value(snapshot.controls[1]),
@@ -45,8 +45,8 @@ pub fn model(snapshot: &ConsumerSnapshot) -> Option<UiModel> {
                     decay: stage(snapshot.controls[2], snapshot.controls[5]),
                     sustain: u8_value(snapshot.controls[1]),
                     release: stage(snapshot.controls[0], snapshot.controls[4]),
-                    mode: EnvelopeMode::from_index(snapshot.mode),
-                    trigger: crate::core::Trigger::NOTE_ONCE,
+                    mode: EnvelopeMode::from_index(snapshot.modes[MAIN]),
+                    trigger: crate::core::Trigger::from_index(snapshot.modes[SECONDARY]),
                 })
             },
         })),
@@ -55,3 +55,7 @@ pub fn model(snapshot: &ConsumerSnapshot) -> Option<UiModel> {
 
 /// Mode index of the LFO shape (mirrors the lane's mode space).
 const LFO_MODE: u8 = 3;
+/// Snapshot mode-array index of the Main axis.
+const MAIN: usize = 0;
+/// Snapshot mode-array index of the Secondary axis.
+const SECONDARY: usize = 1;

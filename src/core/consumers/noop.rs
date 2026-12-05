@@ -1,6 +1,6 @@
 //! The inert occupant of an unimplemented slot.
 
-use crate::core::{Controllable, Input, OutputEvents, Timed};
+use crate::core::{Controllable, Input, OutputEvents, Switchable, Timed};
 
 use super::{Consumer, Routing};
 
@@ -18,3 +18,5 @@ impl Consumer for Noop {
 impl Controllable for Noop {}
 
 impl Timed for Noop {}
+
+impl Switchable for Noop {}

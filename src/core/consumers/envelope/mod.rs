@@ -66,8 +66,16 @@ struct Engine {
 
 impl Envelope {
     pub fn new() -> Self {
+        Self::with_mode(EnvelopeMode::Ad)
+    }
+
+    /// Creates an envelope of the given AD/AR/ADSR variant.
+    pub fn with_mode(mode: EnvelopeMode) -> Self {
         Self {
-            params: EnvelopeParams::INITIAL,
+            params: EnvelopeParams {
+                mode,
+                ..EnvelopeParams::INITIAL
+            },
             engine: None,
             gated: false,
         }
@@ -234,25 +242,6 @@ impl Controllable for Envelope {
         }
     }
 
-    fn mode_count(&self) -> u8 {
-        EnvelopeMode::COUNT
-    }
-
-    fn mode_index(&self) -> u8 {
-        self.params.mode.index()
-    }
-
-    fn set_mode(&mut self, index: u8) {
-        if index < EnvelopeMode::COUNT {
-            self.params.mode = EnvelopeMode::from_index(index);
-            let stage_count = self.sequence().len();
-            if let Some(engine) = self.engine.as_mut()
-                && engine.stage_idx >= stage_count
-            {
-                engine.stage_idx = 0;
-            }
-        }
-    }
 }
 
 impl Modulation for Envelope {

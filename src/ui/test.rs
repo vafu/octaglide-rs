@@ -9,15 +9,15 @@ fn snapshot(controls: [Option<f32>; 8]) -> crate::core::ConsumerSnapshot {
     crate::core::ConsumerSnapshot {
         kind: crate::core::ConsumerKind::ModTrigger,
         controls,
-        mode: 0,
-        mode_count: 3,
+        modes: [0, 0],
+        mode_counts: [3, 0],
     }
 }
 
 fn snapshot_with_mode(mode: u8, mode_count: u8) -> crate::core::ConsumerSnapshot {
     let mut snapshot = snapshot([None; 8]);
-    snapshot.mode = mode;
-    snapshot.mode_count = mode_count;
+    snapshot.modes[0] = mode;
+    snapshot.mode_counts[0] = mode_count;
     snapshot
 }
 
@@ -146,6 +146,7 @@ fn encoder_wraps_the_mode_index_in_the_ui() {
         Some(crate::core::Input::ModeSet {
             voice: VoiceId(0),
             slot: 10,
+            axis: crate::core::ModeAxis::Main,
             index: 0
         })
     ));
@@ -158,7 +159,7 @@ fn encoder_wraps_the_mode_index_in_the_ui() {
     );
     assert!(matches!(
         updates.first(),
-        Some(crate::core::Input::ModeSet { index: 2, .. })
+        Some(crate::core::Input::ModeSet { axis: crate::core::ModeAxis::Main, index: 2, .. })
     ));
 }
 
@@ -279,4 +280,23 @@ fn slot_button_selects_within_current_section() {
     ui.handle(UiEvent::Button { index: 2, pressed: true }, None);
     ui.handle(UiEvent::Button { index: 2, pressed: false }, None);
     assert_eq!(ui.selected().slot, section.slot(2));
+}
+
+#[test]
+fn encoder_held_targets_the_secondary_axis() {
+    let mut ui = controller();
+    // Hold the encoder (Shift), then turn: secondary axis.
+    ui.handle(UiEvent::EncoderClick { pressed: true }, None);
+    let mut snap = snapshot_with_mode(0, 4);
+    snap.modes[1] = 0;
+    snap.mode_counts[1] = 3;
+    let updates = ui.handle(UiEvent::Encoder { increment: true }, Some(snap));
+    assert!(matches!(
+        updates.first(),
+        Some(crate::core::Input::ModeSet {
+            axis: crate::core::ModeAxis::Secondary,
+            index: 1,
+            ..
+        })
+    ));
 }
