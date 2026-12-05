@@ -1,7 +1,7 @@
 use crate::core::{ConsumerKind, ConsumerSnapshot};
 
-use crate::core::{EnvelopeMode, EnvelopeStageParams, EnvelopeParams};
-use crate::ui::{GliderUi, ModTriggerUi, OctaveUi, UiModel};
+use crate::core::{EnvelopeMode, EnvelopeStageParams, EnvelopeParams, LfoParams};
+use crate::ui::{GliderUi, ModTriggerUi, OctaveUi, ShapeUi, UiModel};
 
 fn u8_value(value: Option<f32>) -> u8 {
     libm::roundf(value.unwrap_or(0.0).clamp(0.0, 1.0) * 127.0) as u8
@@ -29,18 +29,29 @@ pub fn model(snapshot: &ConsumerSnapshot) -> Option<UiModel> {
                 as u8,
         })),
         ConsumerKind::ModTrigger => Some(UiModel::ModTrigger(ModTriggerUi {
-            name: "Envelope",
-            envelope: EnvelopeParams {
-                attack: stage(snapshot.controls[3], snapshot.controls[6]),
-                decay: stage(snapshot.controls[2], snapshot.controls[5]),
-                sustain: u8_value(snapshot.controls[1]),
-                release: stage(snapshot.controls[0], snapshot.controls[4]),
-                mode: EnvelopeMode::from_index(snapshot.mode),
-                // Slot 7 is the trigger control, expressed 0..=1.
-                trigger: crate::core::Trigger::from_index(libm::roundf(
-                    snapshot.controls[7].unwrap_or(0.0).clamp(0.0, 1.0) * 2.0,
-                ) as u8),
+            name: if snapshot.mode == LFO_MODE { "LFO" } else { "Envelope" },
+            shape: if snapshot.mode == LFO_MODE {
+                ShapeUi::Lfo(LfoParams {
+                    speed: u8_value(snapshot.controls[0]),
+                    shape: u8_value(snapshot.controls[1]),
+                    depth: u8_value(snapshot.controls[3]),
+                    speed_mult: u8_value(snapshot.controls[4]),
+                    phase: u8_value(snapshot.controls[5]),
+                    offset: u8_value(snapshot.controls[7]),
+                })
+            } else {
+                ShapeUi::Envelope(EnvelopeParams {
+                    attack: stage(snapshot.controls[3], snapshot.controls[6]),
+                    decay: stage(snapshot.controls[2], snapshot.controls[5]),
+                    sustain: u8_value(snapshot.controls[1]),
+                    release: stage(snapshot.controls[0], snapshot.controls[4]),
+                    mode: EnvelopeMode::from_index(snapshot.mode),
+                    trigger: crate::core::Trigger::NOTE_ONCE,
+                })
             },
         })),
     }
 }
+
+/// Mode index of the LFO shape (mirrors the lane's mode space).
+const LFO_MODE: u8 = 3;

@@ -6,7 +6,7 @@ use embedded_graphics::{
 };
 
 use crate::ui::{
-    DisplaySnapshot, ModTriggerUi, UiModel, draw_snapshot,
+    DisplaySnapshot, ModTriggerUi, ShapeUi, UiModel, draw_snapshot,
 };
 
 struct TestDisplay {
@@ -71,14 +71,14 @@ fn envelope_snapshot() -> DisplaySnapshot {
         usb_connected: false,
         model: Some(UiModel::ModTrigger(ModTriggerUi {
             name: "Envelope",
-            envelope: crate::core::EnvelopeParams {
+            shape: ShapeUi::Envelope(crate::core::EnvelopeParams {
                 attack: crate::core::EnvelopeStageParams { duration: 20, curve: 64 },
                 decay: crate::core::EnvelopeStageParams { duration: 30, curve: 64 },
                 sustain: 90,
                 release: crate::core::EnvelopeStageParams { duration: 40, curve: 64 },
                 mode: crate::core::EnvelopeMode::Adsr,
                 trigger: crate::core::Trigger::NOTE_ONCE,
-            },
+            }),
         })),
     }
 }

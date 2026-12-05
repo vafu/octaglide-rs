@@ -108,7 +108,8 @@ impl Controller {
                     return updates;
                 };
                 let alternate = self.encoder_held;
-                let Some(slot) = control_slot(slot_index, alternate) else {
+                let mode = snapshot.as_ref().map_or(0, |snapshot| snapshot.mode);
+                let Some(slot) = control_slot(slot_index, alternate, mode) else {
                     return updates;
                 };
                 let target = snapshot
@@ -254,9 +255,28 @@ impl Controller {
     }
 }
 
-/// Physical sliders are Release, Sustain, Decay, Attack. The alternate bank
-/// reuses Release/Decay/Attack for their curves; Sustain edits Sustain.
-fn control_slot(index: usize, alternate: bool) -> Option<u8> {
+/// Maps a physical slider to a control slot for the current mode.
+///
+/// Envelope modes (0..=2): sliders are Release, Sustain, Decay, Attack; the
+/// alternate bank reuses Release/Decay/Attack for their curves.
+///
+/// LFO mode (3): sliders are Speed, Shape, (reserved), Depth; the alternate
+/// bank is Speed×, Phase, (reserved), Offset.
+fn control_slot(index: usize, alternate: bool, mode: u8) -> Option<u8> {
+    const LFO_MODE: u8 = 3;
+    if mode == LFO_MODE {
+        return match (index, alternate) {
+            (0, false) => Some(0), // Speed
+            (1, false) => Some(1), // Shape
+            (2, false) => None,    // reserved
+            (3, false) => Some(3), // Depth
+            (0, true) => Some(4),  // Speed×
+            (1, true) => Some(5),  // Phase
+            (2, true) => None,     // reserved
+            (3, true) => Some(7),  // Offset
+            _ => None,
+        };
+    }
     if !alternate {
         return Some(index as u8);
     }

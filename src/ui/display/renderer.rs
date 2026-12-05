@@ -9,7 +9,7 @@ use embedded_graphics::{
 };
 
 use super::status::draw_usb_status;
-use crate::ui::{DisplaySnapshot, UiModel, envelope_plot_level};
+use crate::ui::{DisplaySnapshot, ShapeUi, UiModel, envelope_plot_level, lfo_plot_level};
 
 /// Draws one complete frame for the given snapshot.
 pub fn draw_snapshot<D>(display: &mut D, snapshot: &DisplaySnapshot) -> Result<(), D::Error>
@@ -53,10 +53,13 @@ where
 
     draw_usb_status(display, usb_connected)?;
 
-    let mode_str = match current.envelope.mode {
-        crate::core::EnvelopeMode::Ad => "AD",
-        crate::core::EnvelopeMode::Ar => "AR",
-        crate::core::EnvelopeMode::Adsr => "ADSR",
+    let mode_str = match &current.shape {
+        ShapeUi::Envelope(envelope) => match envelope.mode {
+            crate::core::EnvelopeMode::Ad => "AD",
+            crate::core::EnvelopeMode::Ar => "AR",
+            crate::core::EnvelopeMode::Adsr => "ADSR",
+        },
+        ShapeUi::Lfo(_) => "LFO",
     };
     draw_heading(display, snapshot, text_style)?;
     Text::with_text_style(
@@ -76,9 +79,14 @@ where
 
     let to_y = |lv: f32| BOT - (lv.clamp(0.0, 1.0) * H as f32) as i32;
 
-    let mut prev_y = to_y(envelope_plot_level(&current.envelope, 0));
+    let level = |x: u32| match &current.shape {
+        ShapeUi::Envelope(envelope) => envelope_plot_level(envelope, x),
+        ShapeUi::Lfo(lfo) => lfo_plot_level(lfo, x),
+    };
+
+    let mut prev_y = to_y(level(0));
     for x in 1u32..128 {
-        let y = to_y(envelope_plot_level(&current.envelope, x));
+        let y = to_y(level(x));
         Line::new(Point::new(x as i32 - 1, prev_y), Point::new(x as i32, y))
             .into_styled(line_style)
             .draw(display)?;

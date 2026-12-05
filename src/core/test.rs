@@ -4,9 +4,11 @@ use super::{
 };
 use crate::{
     core::consumers::envelope::calc,
-    core::consumers::{Envelope, ModLaneConsumer, Octave},
+    core::consumers::{ModLaneConsumer, Octave},
     output::OutputMessage,
 };
+
+use crate::core::consumers::envelope::Envelope;
 use futures::executor::block_on;
 use rtic_sync::channel::{Channel as Queue, Receiver, Sender};
 use std::{boxed::Box, sync::Mutex};
@@ -192,7 +194,7 @@ fn short_stage_completes_without_rounding_up() {
 fn free_loop_lane_runs_without_a_note() {
     // FreeLoop has no note trigger, so switching the lane to it starts output.
     let mut lane = ModLaneConsumer::envelope(VoiceId(0), 0);
-    lane.set_control(7, 1.0);
+    lane.set_trigger(Trigger::FREE_LOOP);
     let messages = lane.advance(5);
     assert!(
         messages.is_some_and(|messages| !messages.is_empty()),
@@ -273,19 +275,21 @@ fn control_map_round_trips_every_declared_slot() {
     octave.set_control(0, 0.0);
     assert_eq!(octave.control_slot_value(0), Some(0.0));
 
+    // The envelope shape declares slots 0..=6; slot 7 is the LFO's offset.
     let lane = ModLaneConsumer::envelope(VoiceId(0), 0);
-    for slot in 0..8 {
+    for slot in 0..7 {
         assert!(
             lane.control_slot_value(slot).is_some(),
-            "lane declares all 8 control slots (0..=6 shape, 7 trigger)"
+            "envelope declares slots 0..=6"
         );
     }
+    assert!(lane.control_slot_value(7).is_none(), "envelope leaves slot 7 free");
 }
 
 #[test]
 fn every_declared_control_round_trips() {
     let mut lane = ModLaneConsumer::envelope(VoiceId(0), 0);
-    // Slots 0..=6 are continuous settings.
+    // Envelope slots 0..=6 are continuous settings.
     for slot in 0..7 {
         lane.set_control(slot, 0.25);
         let read = lane.control_slot_value(slot).unwrap();
@@ -294,19 +298,18 @@ fn every_declared_control_round_trips() {
             "slot {slot} round-tripped to {read}"
         );
     }
-    // Slot 7 is the discrete trigger; each variant sits at an exact point.
-    for (value, expected) in [
-        (0.0, Trigger::NOTE_ONCE),
-        (0.5, Trigger::NOTE_LOOP),
-        (1.0, Trigger::FREE_LOOP),
-    ] {
-        lane.set_control(7, value);
-        assert_eq!(lane.control_slot_value(7), Some(value));
-        assert_eq!(
-            super::Trigger::from_index(libm::roundf(value * 2.0) as u8),
-            expected
+    // Switch to the LFO (mode 3) and round-trip its declared slots (0,1,3,4,5,7).
+    lane.set_mode(3);
+    for slot in [0u8, 1, 3, 4, 5, 7] {
+        lane.set_control(slot, 0.25);
+        let read = lane.control_slot_value(slot).unwrap();
+        assert!(
+            (read - 0.25).abs() < 0.02,
+            "LFO slot {slot} round-tripped to {read}"
         );
     }
+    assert!(lane.control_slot_value(2).is_none(), "LFO slot 2 is reserved");
+    assert!(lane.control_slot_value(6).is_none(), "LFO slot 6 is reserved");
 
     let mut glider = super::consumers::Glider::new(VoiceId(0));
     for slot in 0..4 {
@@ -331,4 +334,36 @@ fn trigger_fields_agree_with_helpers() {
     assert!(!Trigger::NOTE_ONCE.loops());
     assert!(Trigger::NOTE_LOOP.loops());
     assert!(!Trigger::FREE_LOOP.note_triggered());
+}
+
+#[test]
+fn lfo_mode_free_runs_bipolar_around_mid() {
+    let mut lane = ModLaneConsumer::envelope(VoiceId(0), 0);
+    // Mode 3 is the LFO; switching starts it (free-running).
+    lane.set_mode(3);
+    assert_eq!(lane.mode_count(), 4);
+    assert_eq!(lane.mode_index(), 3);
+
+    // Full depth, mid offset: output must cross the middle in both directions.
+    lane.set_control(3, 1.0); // depth
+    let mut min = f32::MAX;
+    let mut max = f32::MIN;
+    for _ in 0..400 {
+        if let Some(events) = lane.advance(5) {
+            if let Some(VoiceOutput::Control { value, .. }) = events.last() {
+                min = min.min(*value);
+                max = max.max(*value);
+            }
+        }
+    }
+    assert!(max > 0.9 && min < 0.1, "LFO swings across the middle: {min}..{max}");
+}
+
+#[test]
+fn switching_back_to_envelope_waits_for_a_note() {
+    let mut lane = ModLaneConsumer::envelope(VoiceId(0), 0);
+    lane.set_mode(3); // LFO, running
+    assert!(lane.advance(5).is_some());
+    lane.set_mode(0); // back to AD envelope, no note held
+    assert!(lane.advance(5).is_none(), "envelope idles until a note starts it");
 }

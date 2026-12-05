@@ -20,6 +20,7 @@ pub use self::modulator::{Controllable, Gate, Modulation, NoteRole, Timed, Trigg
 pub use self::consumers::envelope::params::{
     EnvelopeMode, EnvelopeParams, EnvelopeStageParams,
 };
+pub use self::consumers::lfo::{LfoParams, SHAPE_COUNT};
 pub use self::notes::{HeldNotes, NoteKind, NoteTransition};
 
 #[cfg(target_os = "none")]

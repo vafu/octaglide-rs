@@ -8,7 +8,7 @@ mod snapshot;
 
 pub use buttons::{take_next_release, ButtonDebouncer};
 pub use controller::{Controller, UiEvent};
-pub(crate) use envelope_plot::envelope_plot_level;
+pub(crate) use envelope_plot::{envelope_plot_level, lfo_plot_level};
 pub use display::draw_snapshot;
 pub use encoder::EncoderDecoder;
 pub use section::Section;
@@ -35,7 +35,14 @@ pub type UiReader = rtic_sync::signal::SignalReader<'static, DisplaySnapshot>;
 pub struct ModTriggerUi {
     pub name: &'static str,
     /// The same settings the engine plays, so the plot cannot drift.
-    pub envelope: crate::core::EnvelopeParams,
+    pub shape: ShapeUi,
+}
+
+/// The modulation shape the display plots.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum ShapeUi {
+    Envelope(crate::core::EnvelopeParams),
+    Lfo(crate::core::LfoParams),
 }
 
 /// The consumer model the display renders.

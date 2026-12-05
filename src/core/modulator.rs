@@ -4,8 +4,8 @@ use enum_dispatch::enum_dispatch;
 
 use crate::core::OutputEvents;
 // `#[enum_dispatch]` on a trait generates impls for every enum linked to it,
-// so those enums must be nameable here.
-use crate::core::consumers::{Envelope, ModulationKind, SlotConsumer};
+// so that enum must be nameable here.
+use crate::core::consumers::SlotConsumer;
 
 /// A content-free gate edge delivered to modulation lanes.
 ///
@@ -130,7 +130,6 @@ pub trait Timed {
 /// held, independent of retrigger so free-running shapes can still park at
 /// sustain. `advance` reports the current level, or `None` once the cycle has
 /// finished. Shapes never see note events, only these lifecycle calls.
-#[enum_dispatch]
 pub trait Modulation: Controllable {
     fn start(&mut self);
 

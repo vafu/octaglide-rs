@@ -1,0 +1,277 @@
+//! LFO shape: a free-running bipolar oscillator.
+//!
+//! The shape is bipolar around the mid rail: `level = clamp(0.5 + depth*wave
+//! + offset, 0, 1)`. Depth scales amplitude up to ±0.5, and the function
+//! offset shifts the whole wave vertically (rectified by the clamp).
+
+use crate::core::{Controllable, Modulation};
+
+/// Parameter slots. Slots 2 and 6 are reserved (no-op) for now.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LfoControl {
+    Speed,
+    Shape,
+    Depth,
+    SpeedMult,
+    Phase,
+    Offset,
+}
+
+impl LfoControl {
+    const MAP: [Option<LfoControl>; crate::core::CONTROL_SLOTS] = [
+        Some(LfoControl::Speed),   // 0
+        Some(LfoControl::Shape),   // 1
+        None,                      // 2 (reserved)
+        Some(LfoControl::Depth),   // 3
+        Some(LfoControl::SpeedMult), // 4
+        Some(LfoControl::Phase),   // 5
+        None,                      // 6 (reserved)
+        Some(LfoControl::Offset),  // 7
+    ];
+
+    fn for_slot(slot: u8) -> Option<Self> {
+        Self::MAP.get(slot as usize).copied().flatten()
+    }
+}
+
+/// Waveform choices, selected by the Shape slider.
+pub const SHAPE_COUNT: u8 = 4;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct LfoParams {
+    pub speed: u8,
+    pub shape: u8,
+    pub depth: u8,
+    pub speed_mult: u8,
+    pub phase: u8,
+    pub offset: u8,
+}
+
+impl LfoParams {
+    pub const INITIAL: Self = Self {
+        speed: 48,
+        shape: 0,
+        depth: 100,
+        speed_mult: 0,
+        phase: 0,
+        offset: 64,
+    };
+
+    /// Base rate in Hz, exponential from 0.1 to 20 Hz across the slider.
+    fn base_hz(&self) -> f32 {
+        0.1 * libm::powf(200.0, self.speed as f32 / 127.0)
+    }
+
+    /// Rate multiplier, exponential from 1 to 32.
+    fn multiplier(&self) -> f32 {
+        libm::powf(32.0, self.speed_mult as f32 / 127.0)
+    }
+
+    pub fn rate_hz(&self) -> f32 {
+        self.base_hz() * self.multiplier()
+    }
+
+    pub fn shape_index(&self) -> u8 {
+        ((self.shape as u16 * SHAPE_COUNT as u16) / 128) as u8
+    }
+
+    /// Bipolar amplitude in 0.0..=0.5.
+    pub fn amplitude(&self) -> f32 {
+        self.depth as f32 / 127.0 * 0.5
+    }
+
+    pub fn phase_offset(&self) -> f32 {
+        self.phase as f32 / 127.0
+    }
+
+    /// Vertical offset in -0.5..=0.5 (mid at 64).
+    pub fn function_offset(&self) -> f32 {
+        (self.offset as f32 - 64.0) / 127.0
+    }
+
+    /// The bipolar waveform value in -1.0..=1.0 at `phase` (any real).
+    pub fn wave(&self, phase: f32) -> f32 {
+        wave(self.shape_index(), phase)
+    }
+
+    /// The output level in 0.0..=1.0, clamped (rectified) at the rails.
+    pub fn level(&self, phase: f32) -> f32 {
+        let shaped = self.amplitude() * self.wave(phase + self.phase_offset());
+        (0.5 + shaped + self.function_offset()).clamp(0.0, 1.0)
+    }
+}
+
+/// One cycle of a waveform in -1.0..=1.0.
+pub fn wave(shape: u8, phase: f32) -> f32 {
+    let p = phase - libm::floorf(phase);
+    match shape {
+        // Triangle: -1 at 0, +1 at 0.5.
+        1 => 1.0 - 4.0 * (p - 0.5).abs(),
+        // Saw: -1 at 0 rising to +1 at 1.
+        2 => 2.0 * p - 1.0,
+        // Square: low then high.
+        3 => {
+            if p < 0.5 {
+                -1.0
+            } else {
+                1.0
+            }
+        }
+        // Sine.
+        _ => libm::sinf(core::f32::consts::TAU * p),
+    }
+}
+
+#[derive(Debug)]
+pub struct Lfo {
+    params: LfoParams,
+    phase: f32,
+}
+
+impl Lfo {
+    pub fn new() -> Self {
+        Self {
+            params: LfoParams::INITIAL,
+            phase: 0.0,
+        }
+    }
+
+    fn set(&mut self, control: LfoControl, value: f32) {
+        let value = u8_from_normalized(value);
+        match control {
+            LfoControl::Speed => self.params.speed = value,
+            LfoControl::Shape => self.params.shape = value,
+            LfoControl::Depth => self.params.depth = value,
+            LfoControl::SpeedMult => self.params.speed_mult = value,
+            LfoControl::Phase => self.params.phase = value,
+            LfoControl::Offset => self.params.offset = value,
+        }
+    }
+
+    fn get(&self, control: LfoControl) -> f32 {
+        let value = match control {
+            LfoControl::Speed => self.params.speed,
+            LfoControl::Shape => self.params.shape,
+            LfoControl::Depth => self.params.depth,
+            LfoControl::SpeedMult => self.params.speed_mult,
+            LfoControl::Phase => self.params.phase,
+            LfoControl::Offset => self.params.offset,
+        };
+        normalized_from_u8(value)
+    }
+
+}
+
+impl Default for Lfo {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl Controllable for Lfo {
+    fn control_slot_value(&self, slot: u8) -> Option<f32> {
+        LfoControl::for_slot(slot).map(|control| self.get(control))
+    }
+
+    fn set_control(&mut self, slot: u8, value: f32) {
+        if let Some(control) = LfoControl::for_slot(slot) {
+            self.set(control, value);
+        }
+    }
+}
+
+impl Modulation for Lfo {
+    fn start(&mut self) {
+        self.phase = self.params.phase_offset();
+    }
+
+    fn gate(&mut self, _open: bool) {
+        // The LFO ignores the gate; it free-runs once started.
+    }
+
+    fn advance(&mut self, delta_ms: u32) -> Option<f32> {
+        let seconds = delta_ms as f32 / 1000.0;
+        self.phase += self.params.rate_hz() * seconds;
+        if self.phase >= 1.0 {
+            self.phase -= libm::floorf(self.phase);
+        }
+        Some(self.params.level(self.phase))
+    }
+}
+
+fn u8_from_normalized(value: f32) -> u8 {
+    libm::roundf(value.clamp(0.0, 1.0) * 127.0) as u8
+}
+
+fn normalized_from_u8(value: u8) -> f32 {
+    value as f32 / 127.0
+}
+
+/// Samples the LFO preview at horizontal pixel `x` over one cycle.
+pub fn preview_level(params: &LfoParams, x: u32) -> f32 {
+    let phase = x.min(127) as f32 / 127.0;
+    params.level(phase)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sine_centered_at_mid_with_zero_offset() {
+        let mut params = LfoParams::INITIAL;
+        params.depth = 127;
+        params.offset = 64;
+        // Phase 0 -> sine 0 -> mid; phase 0.25 -> +1 -> near full.
+        assert!((params.level(0.0) - 0.5).abs() < 1e-3);
+        assert!(params.level(0.25) > 0.95);
+        assert!(params.level(0.75) < 0.05);
+    }
+
+    #[test]
+    fn depth_scales_amplitude() {
+        let mut params = LfoParams::INITIAL;
+        params.offset = 64;
+        params.depth = 0;
+        assert!((params.level(0.25) - 0.5).abs() < 1e-3, "zero depth is flat");
+        params.depth = 127;
+        assert!(params.level(0.25) > 0.95, "full depth reaches the rail");
+    }
+
+    #[test]
+    fn offset_raises_and_clamps() {
+        let mut params = LfoParams::INITIAL;
+        params.depth = 127;
+        params.offset = 127; // +0.5
+        // At the trough (phase 0.75) mid + (-0.5) + 0.5 = 0.5, and the peak clamps at 1.
+        assert!(params.level(0.25) <= 1.0);
+        assert!(params.level(0.25) >= 0.99, "peak clamps at full");
+        params.offset = 0; // -0.5
+        assert!(params.level(0.75) <= 0.01, "trough clamps at zero");
+    }
+
+    #[test]
+    fn shapes_span_minus_one_to_one() {
+        for shape in 0..SHAPE_COUNT {
+            let mut min = f32::MAX;
+            let mut max = f32::MIN;
+            for i in 0..100 {
+                let v = wave(shape, i as f32 / 100.0);
+                min = min.min(v);
+                max = max.max(v);
+            }
+            assert!(min >= -1.0 - 1e-3 && max <= 1.0 + 1e-3, "shape {shape} in range");
+            assert!(max - min > 1.5, "shape {shape} spans the range");
+        }
+    }
+
+    #[test]
+    fn rate_multiplier_is_exponential() {
+        let mut params = LfoParams::INITIAL;
+        params.speed_mult = 0;
+        let slow = params.rate_hz();
+        params.speed_mult = 127;
+        let fast = params.rate_hz();
+        assert!((fast / slow - 32.0).abs() < 0.5, "max multiplier is 32x");
+    }
+}

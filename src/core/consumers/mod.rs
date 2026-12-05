@@ -11,12 +11,12 @@ use crate::core::{Controllable, Gate, Input, NoteRole, OutputEvents};
 pub mod envelope;
 pub(crate) mod glide;
 mod lane;
+pub mod lfo;
 mod noop;
 mod octave;
 
-pub use self::envelope::Envelope;
 pub use self::glide::Glider;
-pub use self::lane::{ModLaneConsumer, ModulationKind};
+pub use self::lane::ModLaneConsumer;
 pub use self::noop::Noop;
 pub use self::octave::Octave;
 
