@@ -36,6 +36,8 @@ pub struct ModTriggerUi {
     pub name: &'static str,
     /// The same settings the engine plays, so the plot cannot drift.
     pub shape: ShapeUi,
+    /// Trigger policy for the lane (independent of the shape).
+    pub trigger: crate::core::Trigger,
 }
 
 /// The modulation shape the display plots.

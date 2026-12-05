@@ -73,6 +73,23 @@ where
     )
     .draw(display)?;
 
+    // Trigger policy, bottom-left: ONCE / LOOP / FREE.
+    let trig_str = match current.trigger {
+        crate::core::Trigger::NoteOnce { .. } => "ONCE",
+        crate::core::Trigger::NoteLoop { .. } => "LOOP",
+        crate::core::Trigger::FreeLoop { .. } => "FREE",
+    };
+    Text::with_text_style(
+        trig_str,
+        Point::new(0, 63),
+        text_style,
+        TextStyleBuilder::new()
+            .alignment(Alignment::Left)
+            .baseline(Baseline::Bottom)
+            .build(),
+    )
+    .draw(display)?;
+
     const TOP: i32 = 9;
     const BOT: i32 = 54;
     const H: i32 = BOT - TOP;

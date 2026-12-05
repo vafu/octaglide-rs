@@ -30,6 +30,7 @@ pub fn model(snapshot: &ConsumerSnapshot) -> Option<UiModel> {
         })),
         ConsumerKind::ModTrigger => Some(UiModel::ModTrigger(ModTriggerUi {
             name: if snapshot.modes[MAIN] == LFO_MODE { "LFO" } else { "Envelope" },
+            trigger: crate::core::Trigger::from_index(snapshot.modes[SECONDARY]),
             shape: if snapshot.modes[MAIN] == LFO_MODE {
                 ShapeUi::Lfo(LfoParams {
                     speed: u8_value(snapshot.controls[0]),

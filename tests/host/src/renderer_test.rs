@@ -71,6 +71,7 @@ fn envelope_snapshot() -> DisplaySnapshot {
         usb_connected: false,
         model: Some(UiModel::ModTrigger(ModTriggerUi {
             name: "Envelope",
+            trigger: crate::core::Trigger::NOTE_ONCE,
             shape: ShapeUi::Envelope(crate::core::EnvelopeParams {
                 attack: crate::core::EnvelopeStageParams { duration: 20, curve: 64 },
                 decay: crate::core::EnvelopeStageParams { duration: 30, curve: 64 },
@@ -106,6 +107,7 @@ fn lfo_snapshot() -> DisplaySnapshot {
         usb_connected: false,
         model: Some(UiModel::ModTrigger(ModTriggerUi {
             name: "LFO",
+            trigger: crate::core::Trigger::FREE_LOOP,
             shape: ShapeUi::Lfo(crate::core::LfoParams::INITIAL),
         })),
     }
