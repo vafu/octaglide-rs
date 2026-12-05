@@ -93,16 +93,12 @@ where
         prev_y = y;
     }
 
-    // For an LFO, show the DC center it oscillates around and the amplitude
-    // band (center ± depth), so offset and depth are visible without reading
-    // the sliders.
+    // For an LFO, show the DC center it oscillates around, so the function
+    // offset is visible without reading the sliders.
     if let ShapeUi::Lfo(lfo) = &current.shape {
         let center = (0.5 + lfo.function_offset()).clamp(0.0, 1.0);
-        let amp = lfo.amplitude();
         let dotted = PrimitiveStyle::with_stroke(BinaryColor::On, 1);
         draw_dotted_h(display, to_y(center), dotted)?;
-        draw_dotted_h(display, to_y(center + amp), dotted)?;
-        draw_dotted_h(display, to_y(center - amp), dotted)?;
     }
 
     Ok(())
