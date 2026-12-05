@@ -13,13 +13,14 @@ impl Core {
         let mut voices = Vec::new();
         for index in 0..MAX_VOICES {
             let id = VoiceId(index as u8);
-            // Default patch: 0-3 Sequencing, 4-5 Voicing, 10-11 envelopes
-            // (MOD3/MOD4), 12-15 Reserved. Empty slots hold `Noop`.
+            // Default patch: 0-1 LFOs, 2-3 empty Sequencing, 4-5 Voicing,
+            // 10-11 envelopes (MOD3/MOD4), 12-15 Reserved. Empty slots hold
+            // `Noop`.
             voices
                 .push(Voice {
                     slots: [
-                        SlotConsumer::Noop(Noop),
-                        SlotConsumer::Noop(Noop),
+                        SlotConsumer::ModLane(ModLaneConsumer::lfo(id, 2)),
+                        SlotConsumer::ModLane(ModLaneConsumer::lfo(id, 3)),
                         SlotConsumer::Noop(Noop),
                         SlotConsumer::Noop(Noop),
                         SlotConsumer::Octave(Octave::new(id)),

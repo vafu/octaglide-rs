@@ -76,6 +76,21 @@ impl ModLaneConsumer {
         }
     }
 
+    /// Creates a lane already switched to the LFO shape, free-running.
+    pub fn lfo(voice: VoiceId, output_slot: u8) -> Self {
+        let mut lane = Self {
+            voice,
+            output_slot,
+            trigger: Trigger::FREE_LOOP,
+            shape: Shape::Lfo(Lfo::new()),
+            mode: LFO_MODE,
+            running: false,
+            gate_open: false,
+        };
+        lane.begin();
+        lane
+    }
+
     fn is_lfo(&self) -> bool {
         self.shape.is_lfo()
     }
