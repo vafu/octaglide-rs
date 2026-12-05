@@ -51,7 +51,7 @@ impl LfoParams {
     pub const INITIAL: Self = Self {
         speed: 48,
         shape: 0,
-        depth: 100,
+        depth: 127,
         speed_mult: 0,
         phase: 0,
         offset: 64,
