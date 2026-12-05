@@ -93,12 +93,11 @@ where
         prev_y = y;
     }
 
-    // For an LFO, show the DC center it oscillates around, so the function
-    // offset is visible without reading the sliders.
-    if let ShapeUi::Lfo(lfo) = &current.shape {
-        let center = (0.5 + lfo.function_offset()).clamp(0.0, 1.0);
+    // For an LFO, mark the fixed bipolar zero line at the scope's vertical
+    // center, so a shifted (offset) wave reads against a stable reference.
+    if let ShapeUi::Lfo(_) = &current.shape {
         let dotted = PrimitiveStyle::with_stroke(BinaryColor::On, 1);
-        draw_dotted_h(display, to_y(center), dotted)?;
+        draw_dotted_h(display, to_y(0.5), dotted)?;
     }
 
     Ok(())
