@@ -108,6 +108,12 @@ impl Controller {
                     return updates;
                 };
                 let alternate = self.encoder_held;
+                // Moving a slider while the encoder is held edits the
+                // alternate bank; releasing the encoder must not also cycle
+                // sections.
+                if self.encoder_held {
+                    self.encoder_used = true;
+                }
                 let mode = snapshot.as_ref().map_or(0, |snapshot| snapshot.modes[0]);
                 let Some(slot) = control_slot(slot_index, alternate, mode) else {
                     return updates;

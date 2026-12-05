@@ -312,3 +312,14 @@ fn secondary_turn_does_not_cycle_section_on_release() {
     ui.handle(UiEvent::EncoderClick { pressed: false }, None);
     assert_eq!(Section::of(ui.selected().slot), Section::Modulation);
 }
+
+#[test]
+fn slider_move_while_held_does_not_cycle_section_on_release() {
+    let mut ui = controller();
+    ui.handle(UiEvent::EncoderClick { pressed: true }, None);
+    // Move a slider while the modifier is held (alternate bank).
+    let snap = snapshot([None; 8]);
+    ui.handle(UiEvent::Slider { index: 0, value: u16::MAX }, Some(snap));
+    ui.handle(UiEvent::EncoderClick { pressed: false }, None);
+    assert_eq!(Section::of(ui.selected().slot), Section::Modulation);
+}
