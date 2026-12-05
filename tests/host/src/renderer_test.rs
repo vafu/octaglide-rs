@@ -97,6 +97,27 @@ fn envelope_snapshot_draws_the_plot() {
     assert!(display.lit_pixels() > 0);
 }
 
+fn lfo_snapshot() -> DisplaySnapshot {
+    DisplaySnapshot {
+        track: 0,
+        voice: 0,
+        section: crate::ui::Section::Modulation,
+        lane: 2,
+        usb_connected: false,
+        model: Some(UiModel::ModTrigger(ModTriggerUi {
+            name: "LFO",
+            shape: ShapeUi::Lfo(crate::core::LfoParams::INITIAL),
+        })),
+    }
+}
+
+#[test]
+fn lfo_snapshot_draws_wave_and_guides() {
+    let mut display = TestDisplay::new();
+    draw_snapshot(&mut display, &lfo_snapshot()).unwrap();
+    assert!(display.lit_pixels() > 0);
+}
+
 #[test]
 fn out_of_bounds_drawing_is_ignored() {
     let mut display = TestDisplay::new();
