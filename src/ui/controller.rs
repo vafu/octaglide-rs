@@ -260,20 +260,21 @@ impl Controller {
 /// Envelope modes (0..=2): sliders are Release, Sustain, Decay, Attack; the
 /// alternate bank reuses Release/Decay/Attack for their curves.
 ///
-/// LFO mode (3): sliders are Speed, Shape, (reserved), Depth; the alternate
-/// bank is Speed×, Phase, (reserved), Offset.
+/// LFO mode (3): left to right the sliders are Speed, Shape, (reserved), Depth;
+/// the alternate bank is Speed×, Phase, (reserved), Offset. Slider index 3 is
+/// the leftmost strip, so the physical order is reversed from the index order.
 fn control_slot(index: usize, alternate: bool, mode: u8) -> Option<u8> {
     const LFO_MODE: u8 = 3;
     if mode == LFO_MODE {
         return match (index, alternate) {
-            (0, false) => Some(0), // Speed
-            (1, false) => Some(1), // Shape
-            (2, false) => None,    // reserved
-            (3, false) => Some(3), // Depth
-            (0, true) => Some(4),  // Speed×
-            (1, true) => Some(5),  // Phase
-            (2, true) => None,     // reserved
-            (3, true) => Some(7),  // Offset
+            (3, false) => Some(0), // Speed (leftmost)
+            (2, false) => Some(1), // Shape
+            (1, false) => None,    // reserved
+            (0, false) => Some(3), // Depth (rightmost)
+            (3, true) => Some(4),  // Speed×
+            (2, true) => Some(5),  // Phase
+            (1, true) => None,     // reserved
+            (0, true) => Some(7),  // Offset
             _ => None,
         };
     }
