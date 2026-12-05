@@ -1,19 +1,22 @@
 //! Consumers: the addressable occupants of a voice's four sections.
 //!
-//! A consumer reacts to `Input`, exposes controls and modes to the UI, and may
-//! also implement [`Modulation`] when it produces timed output.
+//! A consumer reacts to `Input`, exposes controls and modes to the UI (via
+//! [`Controllable`]), and may produce timed output via [`Timed`]. Modulation
+//! lanes additionally own a [`Modulation`] shape and a trigger policy.
 
 use enum_dispatch::enum_dispatch;
 
-use crate::core::{Input, OutputEvents};
+use crate::core::{Controllable, Gate, Input, NoteRole, OutputEvents};
 
 pub mod envelope;
 pub(crate) mod glide;
+mod lane;
 mod noop;
 mod octave;
 
-pub use self::envelope::ModTrigger;
+pub use self::envelope::Envelope;
 pub use self::glide::Glider;
+pub use self::lane::{ModLaneConsumer, ModulationKind};
 pub use self::noop::Noop;
 pub use self::octave::Octave;
 
@@ -30,48 +33,31 @@ pub enum Routing {
 
 /// Behaviour shared by every addressable consumer.
 #[enum_dispatch]
-pub trait Consumer {
+pub trait Consumer: Controllable {
     /// Handles one semantic input addressed to this consumer.
     fn consume(&mut self, input: &Input, out: &mut OutputEvents) -> Routing;
 
-    /// Whether this consumer wants broadcast note events.
+    /// How this consumer takes part in the note fan-out.
     ///
-    /// Addressed events (`ControlUpdate`, `ModeSet`) always reach their slot;
-    /// this only gates the note fan-out.
-    fn wants_notes(&self) -> bool {
-        false
+    /// `Full` gets note events; `Gate` gets content-free gate edges; `None`
+    /// is skipped. Addressed events (`ControlUpdate`, `ModeSet`) always reach
+    /// their slot regardless of role.
+    fn note_role(&self) -> NoteRole {
+        NoteRole::None
     }
 
-    fn control_slot_value(&self, _slot: u8) -> Option<f32> {
-        None
-    }
-
-    /// Number of selectable modes; zero means mode selection is moot.
-    fn mode_count(&self) -> u8 {
-        0
-    }
-
-    /// Currently selected mode, as an index into `mode_count`.
-    fn mode_index(&self) -> u8 {
-        0
-    }
-
-    /// Selects a mode by index. Out-of-range indices are ignored.
-    fn set_mode(&mut self, _index: u8) {}
-
-    fn output_slot(&self) -> u8 {
-        0
-    }
+    /// Delivers a content-free gate edge. Only `Gate`-role consumers see these.
+    fn gate(&mut self, _gate: Gate) {}
 }
 
 /// The 16 consumers of one voice: four sections of four slots.
-#[enum_dispatch(Consumer, Modulation)]
+#[enum_dispatch(Consumer, Timed, Controllable)]
 #[derive(Debug)]
 pub enum SlotConsumer {
     Noop(Noop),
     Octave(Octave),
     Glider(Glider),
-    ModTrigger(ModTrigger),
+    ModLane(ModLaneConsumer),
 }
 
 /// Stable identity of a consumer implementation, used in snapshots.
@@ -80,5 +66,6 @@ pub enum ConsumerKind {
     Noop,
     Octave,
     Glider,
+    /// A modulation lane; the UI renders it as an envelope for now.
     ModTrigger,
 }

@@ -1,12 +1,35 @@
-//! Timed modulation: how a consumer produces output over time.
+//! Modulation: trigger policy, timed output, and the shape (level) trait.
 
 use enum_dispatch::enum_dispatch;
 
 use crate::core::OutputEvents;
+// `#[enum_dispatch]` on a trait generates impls for every enum linked to it,
+// so those enums must be nameable here.
+use crate::core::consumers::{Envelope, ModulationKind, SlotConsumer};
 
-use crate::core::consumers::SlotConsumer;
+/// A content-free gate edge delivered to modulation lanes.
+///
+/// Core derives these from the held-note stack; lanes decide what to do.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Gate {
+    /// At least one note is held (a press arrived).
+    Start,
+    /// The last held note was released.
+    Stop,
+}
 
-/// How a timed consumer starts and repeats.
+/// How a consumer participates in the note fan-out.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NoteRole {
+    /// Receives full note events (voicing consumers: octave, glide).
+    Full,
+    /// Receives only content-free [`Gate`] edges (modulation lanes).
+    Gate,
+    /// Receives nothing (inert slots).
+    None,
+}
+
+/// How a lane starts and repeats.
 ///
 /// Each variant carries the two facts that define it, so there is no separate
 /// `impl` restating the same bit twice.
@@ -62,18 +85,56 @@ impl Trigger {
     pub const COUNT: u8 = 3;
 }
 
-/// A consumer that produces timed output.
+/// Parameter and mode surface shared by consumers and modulation shapes.
 ///
-/// `advance` is called once per tick with the elapsed milliseconds and whether
-/// a note is currently held. Returning `None` means the consumer produced
-/// nothing this tick; that is also how an idle consumer reports itself.
+/// The UI addresses a consumer's parameters by slot; both a slot occupant and
+/// the shape it delegates to expose the same surface.
 #[enum_dispatch]
-pub trait Modulation {
-    /// Advances this consumer by `delta_ms`.
-    ///
-    /// Consumers that are not timed keep the default, which produces nothing.
-    fn advance(&mut self, _delta_ms: u32, _gated: bool) -> Option<OutputEvents> {
+pub trait Controllable {
+    /// Current normalized value of a control slot, if the slot is declared.
+    fn control_slot_value(&self, _slot: u8) -> Option<f32> {
         None
     }
 
+    /// Applies a normalized control value. Undeclared slots are ignored.
+    fn set_control(&mut self, _slot: u8, _value: f32) {}
+
+    /// Number of selectable modes; zero means mode selection is moot.
+    fn mode_count(&self) -> u8 {
+        0
+    }
+
+    /// Currently selected mode, as an index into `mode_count`.
+    fn mode_index(&self) -> u8 {
+        0
+    }
+
+    /// Selects a mode by index. Out-of-range indices are ignored.
+    fn set_mode(&mut self, _index: u8) {}
+}
+
+/// A slot occupant that produces timed output.
+///
+/// `advance` is called once per tick. Returning `None` means the consumer
+/// produced nothing this tick.
+#[enum_dispatch]
+pub trait Timed {
+    fn advance(&mut self, _delta_ms: u32) -> Option<OutputEvents> {
+        None
+    }
+}
+
+/// A modulation shape: pure level generation, driven by a lane's trigger.
+///
+/// `start` (re)begins a cycle (retrigger). `gate` reports whether notes are
+/// held, independent of retrigger so free-running shapes can still park at
+/// sustain. `advance` reports the current level, or `None` once the cycle has
+/// finished. Shapes never see note events, only these lifecycle calls.
+#[enum_dispatch]
+pub trait Modulation: Controllable {
+    fn start(&mut self);
+
+    fn gate(&mut self, open: bool);
+
+    fn advance(&mut self, delta_ms: u32) -> Option<f32>;
 }

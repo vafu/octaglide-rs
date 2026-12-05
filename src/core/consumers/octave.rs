@@ -1,8 +1,8 @@
 //! Octave: a voicing consumer that transposes notes.
 
 use crate::core::{
-    Consumer, Input, Modulation, NoteKind, NoteTransition, OutputEvents, Routing, VoiceId,
-    VoiceOutput,
+    Consumer, Controllable, Input, NoteKind, NoteRole, NoteTransition, OutputEvents, Routing,
+    Timed, VoiceId, VoiceOutput,
 };
 
 /// Shift in semitones, normalized across the full ±48 range.
@@ -59,13 +59,6 @@ impl Octave {
             OctaveControl::Shift => (self.shift as f32 + SHIFT_OFFSET) / SHIFT_SPAN,
         }
     }
-    /// Applies a control by slot. Out-of-range or padding slots are ignored.
-    pub fn set_control(&mut self, slot: u8, value: f32) {
-        if let Some(control) = OctaveControl::for_slot(slot) {
-            self.set(control, value);
-        }
-    }
-
 }
 
 impl Consumer for Octave {
@@ -92,14 +85,21 @@ impl Consumer for Octave {
         }
     }
 
-    fn wants_notes(&self) -> bool {
-        true
-    }
-
-
-    fn control_slot_value(&self, slot: u8) -> Option<f32> {
-        OctaveControl::for_slot(slot).map(|control| self.get(control))
+    fn note_role(&self) -> NoteRole {
+        NoteRole::Full
     }
 }
 
-impl Modulation for Octave {}
+impl Controllable for Octave {
+    fn control_slot_value(&self, slot: u8) -> Option<f32> {
+        OctaveControl::for_slot(slot).map(|control| self.get(control))
+    }
+
+    fn set_control(&mut self, slot: u8, value: f32) {
+        if let Some(control) = OctaveControl::for_slot(slot) {
+            self.set(control, value);
+        }
+    }
+}
+
+impl Timed for Octave {}

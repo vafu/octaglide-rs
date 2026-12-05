@@ -34,7 +34,6 @@ pub type UiReader = rtic_sync::signal::SignalReader<'static, DisplaySnapshot>;
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ModTriggerUi {
     pub name: &'static str,
-    pub output_cc: u8,
     /// The same settings the engine plays, so the plot cannot drift.
     pub envelope: crate::core::EnvelopeParams,
 }

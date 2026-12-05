@@ -16,7 +16,7 @@ pub use self::clock::Clock;
 pub use self::consumers::{
     Consumer, ConsumerKind, Routing, SlotConsumer, CONTROL_SLOTS,
 };
-pub use self::modulator::{Modulation, Trigger};
+pub use self::modulator::{Controllable, Gate, Modulation, NoteRole, Timed, Trigger};
 pub use self::consumers::envelope::params::{
     EnvelopeMode, EnvelopeParams, EnvelopeStageParams,
 };
@@ -85,7 +85,6 @@ pub struct Selection {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ConsumerSnapshot {
     pub kind: ConsumerKind,
-    pub output_slot: u8,
     pub controls: [Option<f32>; CONTROL_SLOTS],
     pub mode: u8,
     /// How many modes the consumer offers; zero means mode selection is moot.

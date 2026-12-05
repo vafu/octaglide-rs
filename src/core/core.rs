@@ -2,7 +2,7 @@ use heapless::Vec;
 
 use crate::output::{OutputMessage, OutputSender};
 
-use super::consumers::{Glider, ModTrigger, Noop, Octave, SlotConsumer};
+use super::consumers::{Glider, ModLaneConsumer, Noop, Octave, SlotConsumer};
 use super::{
     Core, HeldNotes, Input, NoteKind, NoteTransition, OutputEvents, Selection, Voice, VoiceId,
     MAX_VOICES,
@@ -28,8 +28,8 @@ impl Core {
                         SlotConsumer::Noop(Noop),
                         SlotConsumer::Noop(Noop),
                         SlotConsumer::Noop(Noop),
-                        SlotConsumer::ModTrigger(ModTrigger::new(id, 0)),
-                        SlotConsumer::ModTrigger(ModTrigger::new(id, 1)),
+                        SlotConsumer::ModLane(ModLaneConsumer::envelope(id, 0)),
+                        SlotConsumer::ModLane(ModLaneConsumer::envelope(id, 1)),
                         SlotConsumer::Noop(Noop),
                         SlotConsumer::Noop(Noop),
                         SlotConsumer::Noop(Noop),

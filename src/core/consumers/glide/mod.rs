@@ -1,8 +1,8 @@
 //! Glide: a voicing consumer that slides between notes with pitch bend.
 
 use crate::core::{
-    Consumer, Input, Modulation, NoteKind, NoteTransition, OutputEvents, Routing, VoiceId,
-    VoiceOutput,
+    Consumer, Controllable, Input, NoteKind, NoteRole, NoteTransition, OutputEvents, Routing,
+    Timed, VoiceId, VoiceOutput,
 };
 
 pub mod params;
@@ -216,13 +216,6 @@ impl Glider {
             .ok();
         messages
     }
-    /// Applies a control by slot. Out-of-range or padding slots are ignored.
-    pub fn set_control(&mut self, slot: u8, value: f32) {
-        if let Some(control) = GlideControl::for_slot(slot) {
-            self.set(control, value);
-        }
-    }
-
 }
 
 impl Consumer for Glider {
@@ -260,13 +253,20 @@ impl Consumer for Glider {
         }
     }
 
-    fn wants_notes(&self) -> bool {
-        true
+    fn note_role(&self) -> NoteRole {
+        NoteRole::Full
     }
+}
 
-
+impl Controllable for Glider {
     fn control_slot_value(&self, slot: u8) -> Option<f32> {
         GlideControl::for_slot(slot).map(|control| self.get(control))
+    }
+
+    fn set_control(&mut self, slot: u8, value: f32) {
+        if let Some(control) = GlideControl::for_slot(slot) {
+            self.set(control, value);
+        }
     }
 
     fn mode_count(&self) -> u8 {
@@ -287,8 +287,8 @@ impl Consumer for Glider {
     }
 }
 
-impl Modulation for Glider {
-    fn advance(&mut self, delta_ms: u32, _gated: bool) -> Option<OutputEvents> {
+impl Timed for Glider {
+    fn advance(&mut self, delta_ms: u32) -> Option<OutputEvents> {
         let slide = self.slide.as_mut()?;
         slide.elapsed_ms = slide.elapsed_ms.saturating_add(delta_ms);
         let duration = self.params.duration_ms.max(1);

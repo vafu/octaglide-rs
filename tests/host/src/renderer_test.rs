@@ -71,7 +71,6 @@ fn envelope_snapshot() -> DisplaySnapshot {
         usb_connected: false,
         model: Some(UiModel::ModTrigger(ModTriggerUi {
             name: "Envelope",
-            output_cc: 3,
             envelope: crate::core::EnvelopeParams {
                 attack: crate::core::EnvelopeStageParams { duration: 20, curve: 64 },
                 decay: crate::core::EnvelopeStageParams { duration: 30, curve: 64 },

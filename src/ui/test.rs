@@ -8,7 +8,6 @@ use rtic_sync::signal::Signal;
 fn snapshot(controls: [Option<f32>; 8]) -> crate::core::ConsumerSnapshot {
     crate::core::ConsumerSnapshot {
         kind: crate::core::ConsumerKind::ModTrigger,
-        output_slot: 0,
         controls,
         mode: 0,
         mode_count: 3,

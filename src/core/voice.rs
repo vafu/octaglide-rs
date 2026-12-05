@@ -1,31 +1,39 @@
 use super::{
-    Consumer, Input, Modulation, NoteKind, NoteTransition, OutputEvents, Routing,
-    SlotConsumer, Voice, VoiceOutput,
+    Consumer, Controllable, Gate, Input, NoteKind, NoteRole, NoteTransition, OutputEvents,
+    Routing, SlotConsumer, Timed, Voice, VoiceOutput,
 };
 
 impl Voice {
-    /// Fans one note out to every consumer that wants notes.
+    /// Fans one note edge out by each slot's [`NoteRole`].
     ///
-    /// A consumer that consumes the note and emits a replacement (voicing)
-    /// changes what later slots see, so the transpose applies downstream.
+    /// Voicing consumers receive the full note (and may retarget it for later
+    /// slots); modulation lanes receive only content-free gate edges.
     pub(super) fn process_note(&mut self, transition: NoteTransition) -> OutputEvents {
         let mut out = OutputEvents::new();
         let mut current = transition;
+        let gate = gate_for(transition);
 
         for consumer in self.slots.iter_mut() {
-            if !consumer.wants_notes() {
-                continue;
-            }
-            let mut produced = OutputEvents::new();
-            let routing = consumer.consume(&Input::Note(current), &mut produced);
-
-            if routing == Routing::Consumed && !produced.is_empty() {
-                if let Some(next) = retarget(&produced, current) {
-                    current = next;
+            match consumer.note_role() {
+                NoteRole::None => {}
+                NoteRole::Gate => {
+                    if let Some(gate) = gate {
+                        consumer.gate(gate);
+                    }
                 }
-            }
-            for msg in produced {
-                out.push(msg).ok();
+                NoteRole::Full => {
+                    let mut produced = OutputEvents::new();
+                    let routing = consumer.consume(&Input::Note(current), &mut produced);
+
+                    if routing == Routing::Consumed && !produced.is_empty() {
+                        if let Some(next) = retarget(&produced, current) {
+                            current = next;
+                        }
+                    }
+                    for msg in produced {
+                        out.push(msg).ok();
+                    }
+                }
             }
         }
 
@@ -43,10 +51,9 @@ impl Voice {
     }
 
     pub(super) fn advance(&mut self, delta_ms: u32) -> OutputEvents {
-        let gated = self.notes.any_held();
         let mut out = OutputEvents::new();
         for consumer in self.slots.iter_mut() {
-            if let Some(messages) = consumer.advance(delta_ms, gated) {
+            if let Some(messages) = consumer.advance(delta_ms) {
                 for msg in messages {
                     out.push(msg).ok();
                 }
@@ -57,6 +64,15 @@ impl Voice {
 
     pub(super) fn snapshot(&self, slot: u8) -> Option<super::ConsumerSnapshot> {
         Some(self.slots.get(slot as usize)?.snapshot())
+    }
+}
+
+/// The gate edge a note transition implies, or `None` if it changes nothing.
+fn gate_for(transition: NoteTransition) -> Option<Gate> {
+    match transition.kind {
+        NoteKind::Press => Some(Gate::Start),
+        NoteKind::Release if !transition.any_held => Some(Gate::Stop),
+        NoteKind::Release => None,
     }
 }
 
@@ -80,7 +96,6 @@ impl SlotConsumer {
         }
         super::ConsumerSnapshot {
             kind: self.kind(),
-            output_slot: self.output_slot(),
             controls,
             mode: self.mode_index(),
             mode_count: self.mode_count(),
@@ -92,7 +107,7 @@ impl SlotConsumer {
             Self::Noop(_) => super::ConsumerKind::Noop,
             Self::Octave(_) => super::ConsumerKind::Octave,
             Self::Glider(_) => super::ConsumerKind::Glider,
-            Self::ModTrigger(_) => super::ConsumerKind::ModTrigger,
+            Self::ModLane(_) => super::ConsumerKind::ModTrigger,
         }
     }
 }

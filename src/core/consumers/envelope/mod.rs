@@ -1,9 +1,10 @@
-//! Envelope: a modulation lane that runs an AD/AR/ADSR shape on note press.
+//! Envelope shape: an AD/AR/ADSR level generator driven by a lane.
+//!
+//! The shape knows nothing about notes, triggers, voices, or MIDI. It is
+//! started and stopped by its owning [`ModLaneConsumer`](crate::core::consumers::ModLaneConsumer)
+//! and reports a normalized level each tick.
 
-use crate::core::{
-    Consumer, Input, Modulation, NoteKind, NoteTransition, OutputEvents, Routing, Trigger,
-    VoiceId, VoiceOutput,
-};
+use crate::core::{Controllable, Modulation};
 
 pub mod calc;
 pub mod params;
@@ -13,6 +14,7 @@ use self::calc::{Level, StageSel};
 
 const CC_TO_MS: u32 = 16;
 
+/// Parameter slots 0..=6. Slot 7 (trigger) belongs to the lane.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EnvelopeControl {
     ReleaseDuration,
@@ -22,7 +24,6 @@ pub enum EnvelopeControl {
     ReleaseCurve,
     DecayCurve,
     AttackCurve,
-    TriggerControl,
 }
 
 impl EnvelopeControl {
@@ -34,7 +35,7 @@ impl EnvelopeControl {
         Some(EnvelopeControl::ReleaseCurve),
         Some(EnvelopeControl::DecayCurve),
         Some(EnvelopeControl::AttackCurve),
-        Some(EnvelopeControl::TriggerControl),
+        None,
     ];
 
     fn for_slot(slot: u8) -> Option<Self> {
@@ -42,45 +43,41 @@ impl EnvelopeControl {
     }
 }
 
-/// A modulation lane that runs an envelope on note press.
-///
-/// Owns both the user parameters and the running shape, if any.
+/// The AD/AR/ADSR shape, without any trigger policy or output addressing.
 #[derive(Debug)]
-pub struct ModTrigger {
-    voice: VoiceId,
-    output_slot: u8,
+pub struct Envelope {
     params: EnvelopeParams,
-    /// The in-progress envelope, if a cycle is running.
-    engine: Option<Envelope>,
+    /// The in-progress cycle, if the lane has started one.
+    engine: Option<Engine>,
+    /// Whether the gate is currently open (a note is held).
+    gated: bool,
 }
 
-/// Position of the envelope currently in flight.
+/// Position of the envelope cycle currently in flight.
 #[derive(Debug)]
-struct Envelope {
+struct Engine {
     /// Index into the mode's stage sequence.
     stage_idx: usize,
     /// Milliseconds elapsed inside the current stage.
     stage_elapsed: u32,
-    /// True once a cycle has started.
-    running: bool,
+    /// Set once the last stage has completed; the next tick reports idle.
+    finished: bool,
 }
 
-impl ModTrigger {
-    pub fn new(voice: VoiceId, output_slot: u8) -> Self {
-        let params = EnvelopeParams::INITIAL;
+impl Envelope {
+    pub fn new() -> Self {
         Self {
-            voice,
-            output_slot,
-            params,
-            engine: params.trigger.note_triggered().then(Self::fresh_engine),
+            params: EnvelopeParams::INITIAL,
+            engine: None,
+            gated: false,
         }
     }
 
-    fn fresh_engine() -> Envelope {
-        Envelope {
+    fn fresh() -> Engine {
+        Engine {
             stage_idx: 0,
             stage_elapsed: 0,
-            running: true,
+            finished: false,
         }
     }
 
@@ -94,12 +91,6 @@ impl ModTrigger {
             EnvelopeControl::AttackCurve => self.params.attack.curve = value,
             EnvelopeControl::DecayCurve => self.params.decay.curve = value,
             EnvelopeControl::ReleaseCurve => self.params.release.curve = value,
-            EnvelopeControl::TriggerControl => {
-                self.params.trigger = trigger_from_normalized(value as f32 / 127.0);
-                if !self.params.trigger.note_triggered() && self.engine.is_none() {
-                    self.engine = Some(Self::fresh_engine());
-                }
-            }
         }
         self.rescale_position();
     }
@@ -113,9 +104,6 @@ impl ModTrigger {
             EnvelopeControl::AttackCurve => normalized_from_u8(self.params.attack.curve),
             EnvelopeControl::DecayCurve => normalized_from_u8(self.params.decay.curve),
             EnvelopeControl::ReleaseCurve => normalized_from_u8(self.params.release.curve),
-            EnvelopeControl::TriggerControl => {
-                self.params.trigger.index() as f32 / (Trigger::COUNT - 1) as f32
-            }
         }
     }
 
@@ -130,10 +118,10 @@ impl ModTrigger {
         } else {
             engine.stage_idx
         };
-        let mut probe = Envelope {
+        let mut probe = Engine {
             stage_idx,
             stage_elapsed: engine.stage_elapsed,
-            running: engine.running,
+            finished: engine.finished,
         };
         let previous_ms = self.stage_ms(&probe).max(1);
         let fraction = (probe.stage_elapsed as f32 / previous_ms as f32).clamp(0.0, 1.0);
@@ -151,11 +139,11 @@ impl ModTrigger {
         calc::sequence(self.params.mode.index())
     }
 
-    fn stage_desc(&self, engine: &Envelope) -> &'static calc::StageDesc {
+    fn stage_desc(&self, engine: &Engine) -> &'static calc::StageDesc {
         &self.sequence()[engine.stage_idx]
     }
 
-    fn stage_params(&self, engine: &Envelope) -> Option<&EnvelopeStageParams> {
+    fn stage_params(&self, engine: &Engine) -> Option<&EnvelopeStageParams> {
         match self.stage_desc(engine).sel {
             StageSel::Attack => Some(&self.params.attack),
             StageSel::Decay => Some(&self.params.decay),
@@ -164,13 +152,13 @@ impl ModTrigger {
         }
     }
 
-    fn stage_ms(&self, engine: &Envelope) -> u32 {
+    fn stage_ms(&self, engine: &Engine) -> u32 {
         self.stage_params(engine)
             .map(|stage| stage.duration as u32 * CC_TO_MS)
             .unwrap_or(0)
     }
 
-    fn is_hold(&self, engine: &Envelope) -> bool {
+    fn is_hold(&self, engine: &Engine) -> bool {
         matches!(self.stage_desc(engine).kind, calc::StageKind::Hold)
     }
 
@@ -187,7 +175,7 @@ impl ModTrigger {
     }
 
     /// Level reached at the end of the last ramp before the current hold.
-    fn hold_level(&self, engine: &Envelope) -> f32 {
+    fn hold_level(&self, engine: &Engine) -> f32 {
         match self.stage_desc(engine).kind {
             calc::StageKind::Ramp { to, .. } => self.resolve(to),
             calc::StageKind::Hold => self
@@ -203,7 +191,7 @@ impl ModTrigger {
         }
     }
 
-    fn ramp(&self, engine: &Envelope, progress: f32) -> f32 {
+    fn ramp(&self, engine: &Engine, progress: f32) -> f32 {
         let calc::StageKind::Ramp { from, to } = self.stage_desc(engine).kind else {
             return self.hold_level(engine);
         };
@@ -218,125 +206,32 @@ impl ModTrigger {
         )
     }
 
-    fn control(&self, value: f32) -> VoiceOutput {
-        VoiceOutput::Control {
-            voice: self.voice,
-            slot: self.output_slot,
-            value,
-        }
-    }
-
-    fn advance_stage(&mut self, engine: &mut Envelope) -> bool {
+    fn advance_stage(&self, engine: &mut Engine) -> bool {
         engine.stage_idx += 1;
         engine.stage_elapsed = 0;
         let done = engine.stage_idx >= self.sequence().len();
         if done {
             engine.stage_idx = 0;
-            if !self.params.trigger.loops() {
-                engine.running = false;
-            }
         }
         !done
     }
+}
 
-    fn advance_engine(&mut self, delta_ms: u32, gated: bool) -> Option<OutputEvents> {
-        if !self.engine.as_ref()?.running {
-            return None;
-        }
-
-        let mut messages = OutputEvents::new();
-        let mut remaining = delta_ms;
-
-        loop {
-            let engine = self.engine.as_ref()?;
-
-            if self.is_hold(engine) {
-                let level = self.hold_level(engine);
-                if gated {
-                    messages.push(self.control(level)).ok();
-                    return Some(messages);
-                }
-                let mut engine = self.engine.take()?;
-                let more = self.advance_stage(&mut engine);
-                self.engine = Some(engine);
-                if !more {
-                    messages.push(self.control(0.0)).ok();
-                    return Some(messages);
-                }
-                continue;
-            }
-
-            let duration = self.stage_ms(engine);
-            let elapsed = engine.stage_elapsed.saturating_add(remaining);
-            if duration == 0 || elapsed >= duration {
-                let level = self.ramp(engine, 1.0);
-                remaining = elapsed.saturating_sub(duration);
-                messages.push(self.control(level)).ok();
-                let mut engine = self.engine.take()?;
-                let more = self.advance_stage(&mut engine);
-                self.engine = Some(engine);
-                if !more {
-                    return Some(messages);
-                }
-                continue;
-            }
-
-            let progress = elapsed as f32 / duration as f32;
-            let level = self.ramp(engine, progress);
-            if let Some(engine) = self.engine.as_mut() {
-                engine.stage_elapsed = elapsed;
-            }
-            messages.push(self.control(level)).ok();
-            return Some(messages);
-        }
+impl Default for Envelope {
+    fn default() -> Self {
+        Self::new()
     }
-    /// Applies a control by slot. Out-of-range or padding slots are ignored.
-    pub fn set_control(&mut self, slot: u8, value: f32) {
+}
+
+impl Controllable for Envelope {
+    fn control_slot_value(&self, slot: u8) -> Option<f32> {
+        EnvelopeControl::for_slot(slot).map(|control| self.get(control))
+    }
+
+    fn set_control(&mut self, slot: u8, value: f32) {
         if let Some(control) = EnvelopeControl::for_slot(slot) {
             self.set(control, value);
         }
-    }
-
-}
-
-impl Consumer for ModTrigger {
-    fn consume(&mut self, input: &Input, _out: &mut OutputEvents) -> Routing {
-        match *input {
-            Input::Note(NoteTransition { kind: NoteKind::Press, velocity, .. })
-                if velocity > 0 =>
-            {
-                if self.params.trigger.note_triggered() {
-                    self.engine = Some(Self::fresh_engine());
-                }
-                Routing::Forward
-            }
-            Input::ControlUpdate { control, value, .. } => {
-                if EnvelopeControl::for_slot(control).is_some() {
-                    self.set_control(control, value);
-                    Routing::Consumed
-                } else {
-                    Routing::Forward
-                }
-            }
-            Input::ModeSet { index, .. } => {
-                if index < EnvelopeMode::COUNT {
-                    self.set_mode(index);
-                    Routing::Consumed
-                } else {
-                    Routing::Forward
-                }
-            }
-            _ => Routing::Forward,
-        }
-    }
-
-    fn wants_notes(&self) -> bool {
-        true
-    }
-
-
-    fn control_slot_value(&self, slot: u8) -> Option<f32> {
-        EnvelopeControl::for_slot(slot).map(|control| self.get(control))
     }
 
     fn mode_count(&self) -> u8 {
@@ -358,15 +253,77 @@ impl Consumer for ModTrigger {
             }
         }
     }
+}
 
-    fn output_slot(&self) -> u8 {
-        self.output_slot
+impl Modulation for Envelope {
+    fn start(&mut self) {
+        self.engine = Some(Self::fresh());
+    }
+
+    fn gate(&mut self, open: bool) {
+        self.gated = open;
+    }
+
+    /// Advances the cycle and reports the current level.
+    ///
+    /// Returns `None` once the cycle has completed (and on the tick after).
+    /// Stage transitions that land inside one tick collapse to the final level.
+    fn advance(&mut self, delta_ms: u32) -> Option<f32> {
+        if self.engine.as_ref()?.finished {
+            self.engine = None;
+            return None;
+        }
+
+        let mut remaining = delta_ms;
+
+        loop {
+            let engine = self.engine.as_ref()?;
+
+            if self.is_hold(engine) {
+                let level = self.hold_level(engine);
+                if self.gated {
+                    return Some(level);
+                }
+                let mut engine = self.engine.take()?;
+                let more = self.advance_stage(&mut engine);
+                self.engine = Some(engine);
+                if !more {
+                    self.finish();
+                    return Some(level);
+                }
+                continue;
+            }
+
+            let duration = self.stage_ms(engine);
+            let elapsed = engine.stage_elapsed.saturating_add(remaining);
+            if duration == 0 || elapsed >= duration {
+                let level = self.ramp(engine, 1.0);
+                remaining = elapsed.saturating_sub(duration);
+                let mut engine = self.engine.take()?;
+                let more = self.advance_stage(&mut engine);
+                self.engine = Some(engine);
+                if !more {
+                    self.finish();
+                    return Some(level);
+                }
+                continue;
+            }
+
+            let progress = elapsed as f32 / duration as f32;
+            let level = self.ramp(engine, progress);
+            if let Some(engine) = self.engine.as_mut() {
+                engine.stage_elapsed = elapsed;
+            }
+            return Some(level);
+        }
     }
 }
 
-impl Modulation for ModTrigger {
-    fn advance(&mut self, delta_ms: u32, gated: bool) -> Option<OutputEvents> {
-        self.advance_engine(delta_ms, gated)
+impl Envelope {
+    fn finish(&mut self) {
+        if let Some(engine) = self.engine.as_mut() {
+            engine.finished = true;
+        }
     }
 }
 
@@ -376,13 +333,4 @@ fn u8_from_normalized(value: f32) -> u8 {
 
 fn normalized_from_u8(value: u8) -> f32 {
     value as f32 / 127.0
-}
-
-/// Maps a normalized value onto the three trigger variants.
-///
-/// A discrete control spans the full 0..=1 range so each variant sits at a
-/// round value (0.0, 0.5, 1.0) rather than being squeezed into 7 bits.
-fn trigger_from_normalized(value: f32) -> Trigger {
-    let steps = (Trigger::COUNT - 1) as f32;
-    Trigger::from_index(libm::roundf(value.clamp(0.0, 1.0) * steps) as u8)
 }

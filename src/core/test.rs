@@ -1,10 +1,10 @@
 use super::{
-    Consumer, ConsumerKind, Input, Modulation, NoteKind, NoteTransition, Trigger, VoiceId,
-    VoiceOutput,
+    Consumer, ConsumerKind, Controllable, Input, Modulation, NoteKind, NoteTransition, Timed,
+    Trigger, VoiceId, VoiceOutput,
 };
 use crate::{
     core::consumers::envelope::calc,
-    core::consumers::{ModTrigger, Octave},
+    core::consumers::{Envelope, ModLaneConsumer, Octave},
     output::OutputMessage,
 };
 use futures::executor::block_on;
@@ -50,23 +50,14 @@ fn release(voice: VoiceId, note: u8, new_top: Option<u8>) -> Input {
 #[test]
 fn semantic_control_slots_map_to_envelope_controls() {
     let _guard = TEST_NOTES.lock().unwrap();
-    let mut envelope = ModTrigger::new(VoiceId(0), 0);
-    let mut out = super::OutputEvents::new();
-    envelope.consume(
-        &Input::ControlUpdate {
-            voice: VoiceId(0),
-            slot: 8,
-            control: 0,
-            value: 1.0,
-        },
-        &mut out,
-    );
+    let mut envelope = Envelope::new();
+    envelope.set_control(0, 1.0);
     assert_eq!(envelope.control_slot_value(0), Some(1.0));
 }
 
 #[test]
 fn mode_selection_takes_an_absolute_index() {
-    let mut envelope = ModTrigger::new(VoiceId(0), 0);
+    let mut envelope = Envelope::new();
     assert_eq!(envelope.mode_index(), super::consumers::envelope::EnvelopeMode::Ad.index());
     envelope.set_mode(1);
     assert_eq!(envelope.mode_index(), super::consumers::envelope::EnvelopeMode::Ar.index());
@@ -78,7 +69,7 @@ fn mode_selection_takes_an_absolute_index() {
 
 #[test]
 fn out_of_range_mode_index_is_ignored() {
-    let mut envelope = ModTrigger::new(VoiceId(0), 0);
+    let mut envelope = Envelope::new();
     envelope.set_mode(1);
     envelope.set_mode(9);
     assert_eq!(envelope.mode_index(), super::consumers::envelope::EnvelopeMode::Ar.index(), "index left unchanged");
@@ -143,40 +134,34 @@ fn note_broadcast_reaches_every_slot_that_wants_notes() {
 
 #[test]
 fn envelope_hold_freezes_until_release() {
-    let mut envelope = ModTrigger::new(VoiceId(0), 0);
+    let mut envelope = Envelope::new();
     // AR: attack -> hold -> release. Make every stage short (1 unit = 16 ms).
     envelope.set_mode(super::consumers::envelope::EnvelopeMode::Ar.index());
     envelope.set_control(3, 1.0 / 127.0); // attack duration
     envelope.set_control(0, 1.0 / 127.0); // release duration
-    let mut out = super::OutputEvents::new();
-    envelope.consume(&press(VoiceId(0), 60), &mut out);
+    envelope.start();
+    envelope.gate(true);
 
     // Attack completes, then the hold stage parks at full while gated.
     let mut last = 0.0;
     for _ in 0..10 {
-        if let Some(messages) = envelope.advance(5, true) {
-            if let Some(VoiceOutput::Control { value, .. }) = messages.last() {
-                last = *value;
-            }
+        if let Some(value) = envelope.advance(5) {
+            last = value;
         }
     }
     assert!(last >= 0.99, "hold should park at full, got {last}");
 
     // Further gated ticks must not move the level.
-    envelope.advance(50, true);
-    let held = envelope.advance(0, true).unwrap();
-    let VoiceOutput::Control { value, .. } = held.last().copied().unwrap() else {
-        panic!("expected a control message");
-    };
-    assert!(value >= 0.99, "hold must stay put, got {value}");
+    envelope.advance(50);
+    let held = envelope.advance(0).unwrap();
+    assert!(held >= 0.99, "hold must stay put, got {held}");
 
-    // Releasing advances to the release ramp, which falls back to zero.
+    // Closing the gate advances to the release ramp, which falls back to zero.
+    envelope.gate(false);
     let mut last_release = 1.0;
     for _ in 0..10 {
-        if let Some(messages) = envelope.advance(5, false) {
-            if let Some(VoiceOutput::Control { value, .. }) = messages.last() {
-                last_release = *value;
-            }
+        if let Some(value) = envelope.advance(5) {
+            last_release = value;
         }
     }
     assert!(last_release <= 0.01, "release should end at zero, got {last_release}");
@@ -184,42 +169,34 @@ fn envelope_hold_freezes_until_release() {
 
 #[test]
 fn short_stage_completes_without_rounding_up() {
-    let mut envelope = ModTrigger::new(VoiceId(0), 0);
+    let mut envelope = Envelope::new();
     // 1 unit = 16 ms; a 5 ms tick must not stretch it to 20 ms.
     envelope.set_control(3, 1.0 / 127.0);
-    let mut out = super::OutputEvents::new();
-    envelope.consume(&press(VoiceId(0), 60), &mut out);
+    envelope.start();
+    envelope.gate(true);
 
+    // One level per tick (the shape coalesces stage crossings), so track the
+    // peak: a 16 ms attack must reach near-full within 4 ticks (20 ms).
     let mut ticks = 0;
-    loop {
+    let mut peak: f32 = 0.0;
+    while ticks < 4 {
         ticks += 1;
-        let messages = envelope.advance(5, true);
-        let at_full = messages.is_some_and(|messages| {
-            messages.iter().any(|msg| matches!(msg, VoiceOutput::Control { value, .. } if *value >= 0.99))
-        });
-        if at_full {
-            break;
+        if let Some(value) = envelope.advance(5) {
+            peak = peak.max(value);
         }
-        assert!(ticks < 10, "1-unit stage should finish in ~4 ticks");
     }
-    assert!(ticks <= 4, "took {ticks} ticks, expected <= 4");
+    assert!(peak >= 0.95, "attack reached only {peak} after {ticks} ticks");
 }
 
 #[test]
-fn free_loop_envelopes_run_without_a_note() {
-    let mut envelope = ModTrigger::new(VoiceId(0), 0);
-    let settings = super::EnvelopeParams {
-        trigger: Trigger::FREE_LOOP,
-        ..super::EnvelopeParams::INITIAL
-    };
-    // FreeLoop has no note trigger, so construction alone should produce output.
-    let mut envelope = ModTrigger::new(VoiceId(0), 0);
-    envelope.set_control(7, 1.0);
-    let _ = settings;
-    let messages = envelope.advance(5, false);
+fn free_loop_lane_runs_without_a_note() {
+    // FreeLoop has no note trigger, so switching the lane to it starts output.
+    let mut lane = ModLaneConsumer::envelope(VoiceId(0), 0);
+    lane.set_control(7, 1.0);
+    let messages = lane.advance(5);
     assert!(
         messages.is_some_and(|messages| !messages.is_empty()),
-        "a free-running envelope advances without a note"
+        "a free-running lane advances without a note"
     );
 }
 
@@ -234,27 +211,15 @@ fn activation_one_shot_stops_and_loop_wraps() {
 
 #[test]
 fn settings_change_preserves_position() {
-    let mut envelope = ModTrigger::new(VoiceId(0), 0);
-    let mut out = super::OutputEvents::new();
-    envelope.consume(&press(VoiceId(0), 60), &mut out);
+    let mut envelope = Envelope::new();
+    envelope.start();
+    envelope.gate(true);
 
     // Partway through the attack, then lengthen it via a control update.
-    envelope.advance(160, true);
-    let mut out = super::OutputEvents::new();
-    envelope.consume(
-        &Input::ControlUpdate {
-            voice: VoiceId(0),
-            slot: 8,
-            control: 3,
-            value: 1.0,
-        },
-        &mut out,
-    );
+    envelope.advance(160);
+    envelope.set_control(3, 1.0);
     // Lengthening the attack must not restart the envelope from zero.
-    let messages = envelope.advance(0, true).unwrap();
-    let VoiceOutput::Control { value, .. } = messages.last().copied().unwrap() else {
-        panic!("expected a control message");
-    };
+    let value = envelope.advance(0).unwrap();
     assert!(value > 0.0, "position must not jump back to zero");
 }
 
@@ -283,7 +248,7 @@ fn releasing_the_last_note_zeroes_the_pitch_bend() {
         transition.previous_top = Some(60);
     }
     glider.consume(&glide_press, &mut out);
-    glider.advance(50, true);
+    glider.advance(50);
 
     // Releasing 67 with nothing else held must return the bend to center.
     let mut out = super::OutputEvents::new();
@@ -308,22 +273,22 @@ fn control_map_round_trips_every_declared_slot() {
     octave.set_control(0, 0.0);
     assert_eq!(octave.control_slot_value(0), Some(0.0));
 
-    let envelope = super::consumers::ModTrigger::new(VoiceId(0), 0);
+    let lane = ModLaneConsumer::envelope(VoiceId(0), 0);
     for slot in 0..8 {
         assert!(
-            envelope.control_slot_value(slot).is_some(),
-            "envelope declares all 8 control slots"
+            lane.control_slot_value(slot).is_some(),
+            "lane declares all 8 control slots (0..=6 shape, 7 trigger)"
         );
     }
 }
 
 #[test]
 fn every_declared_control_round_trips() {
-    let mut envelope = super::consumers::ModTrigger::new(VoiceId(0), 0);
+    let mut lane = ModLaneConsumer::envelope(VoiceId(0), 0);
     // Slots 0..=6 are continuous settings.
     for slot in 0..7 {
-        envelope.set_control(slot, 0.25);
-        let read = envelope.control_slot_value(slot).unwrap();
+        lane.set_control(slot, 0.25);
+        let read = lane.control_slot_value(slot).unwrap();
         assert!(
             (read - 0.25).abs() < 0.02,
             "slot {slot} round-tripped to {read}"
@@ -335,8 +300,8 @@ fn every_declared_control_round_trips() {
         (0.5, Trigger::NOTE_LOOP),
         (1.0, Trigger::FREE_LOOP),
     ] {
-        envelope.set_control(7, value);
-        assert_eq!(envelope.control_slot_value(7), Some(value));
+        lane.set_control(7, value);
+        assert_eq!(lane.control_slot_value(7), Some(value));
         assert_eq!(
             super::Trigger::from_index(libm::roundf(value * 2.0) as u8),
             expected
