@@ -1,6 +1,6 @@
 use super::{
     Consumer, Controllable, Gate, Input, NoteKind, NoteRole, NoteTransition, OutputEvents,
-    Routing, SlotConsumer, Switchable, Timed, Voice, VoiceOutput,
+    Routing, Slot, SlotConsumer, Switchable, Timed, Voice, VoiceOutput,
 };
 
 impl Voice {
@@ -41,8 +41,8 @@ impl Voice {
     }
 
     /// Runs one addressed event through exactly one slot.
-    pub(super) fn process_addressed(&mut self, slot: u8, input: Input) -> OutputEvents {
-        let Some(consumer) = self.slots.get_mut(slot as usize) else {
+    pub(super) fn process_addressed(&mut self, slot: Slot, input: Input) -> OutputEvents {
+        let Some(consumer) = self.slots.get_mut(slot.as_usize()) else {
             return OutputEvents::new();
         };
         let mut out = OutputEvents::new();
@@ -62,8 +62,8 @@ impl Voice {
         out
     }
 
-    pub(super) fn snapshot(&self, slot: u8) -> Option<super::ConsumerSnapshot> {
-        Some(self.slots.get(slot as usize)?.snapshot())
+    pub(super) fn snapshot(&self, slot: Slot) -> Option<super::ConsumerSnapshot> {
+        Some(self.slots.get(slot.as_usize())?.snapshot())
     }
 }
 

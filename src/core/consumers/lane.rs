@@ -2,7 +2,7 @@
 //!
 //! The lane is the only thing that interprets [`Trigger`]. It drives one
 //! [`Modulation`] shape and emits that shape's level as a
-//! `VoiceOutput::Control` on its output slot. Shapes are modes: the Main axis
+//! `VoiceOutput::Control` on its output lane. Shapes are modes: the Main axis
 //! selects which modulation (AD, AR, ADSR, LFO); the Secondary axis selects the
 //! trigger policy.
 
@@ -54,7 +54,7 @@ impl Shape {
 #[derive(Debug)]
 pub struct ModLaneConsumer {
     voice: VoiceId,
-    output_slot: u8,
+    lane: u8,
     trigger: Trigger,
     shape: Shape,
     /// Main-axis index: 0=AD, 1=AR, 2=ADSR, 3=LFO.
@@ -64,10 +64,10 @@ pub struct ModLaneConsumer {
 }
 
 impl ModLaneConsumer {
-    pub fn envelope(voice: VoiceId, output_slot: u8) -> Self {
+    pub fn envelope(voice: VoiceId, lane: u8) -> Self {
         Self {
             voice,
-            output_slot,
+            lane,
             trigger: Trigger::NOTE_ONCE,
             shape: Shape::Ad(Envelope::new()),
             mode: 0,
@@ -77,10 +77,10 @@ impl ModLaneConsumer {
     }
 
     /// Creates a lane already switched to the LFO shape, free-running.
-    pub fn lfo(voice: VoiceId, output_slot: u8) -> Self {
+    pub fn lfo(voice: VoiceId, lane: u8) -> Self {
         let mut lane = Self {
             voice,
-            output_slot,
+            lane,
             trigger: Trigger::FREE_LOOP,
             shape: Shape::Lfo(Lfo::new()),
             mode: LFO_MODE,
@@ -175,7 +175,7 @@ impl Timed for ModLaneConsumer {
                 let mut out = OutputEvents::new();
                 out.push(VoiceOutput::Control {
                     voice: self.voice,
-                    slot: self.output_slot,
+                    lane: self.lane,
                     value: level,
                 })
                 .ok();

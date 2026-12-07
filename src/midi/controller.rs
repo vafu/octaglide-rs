@@ -116,8 +116,8 @@ impl MidiController {
                     lsb: None,
                 })
             }
-            crate::core::VoiceOutput::Control { voice, slot, value } => {
-                let control = *OUTPUT_CC.get(voice.0 as usize)?.get(slot as usize)?;
+            crate::core::VoiceOutput::Control { voice, lane, value } => {
+                let control = *OUTPUT_CC.get(voice.0 as usize)?.get(lane as usize)?;
                 let channel = channel(voice)?;
                 // 14-bit value split into a 7-bit MSB (the CC number itself)
                 // and a 7-bit LSB on the paired controller (control + 32).

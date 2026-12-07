@@ -241,7 +241,6 @@ impl Controllable for Envelope {
             self.set(control, value);
         }
     }
-
 }
 
 impl Modulation for Envelope {

@@ -4,7 +4,7 @@ use futures::future::Either;
 
 use crate::{
     app_event::{AppEvent, AppReceiver},
-    core::{Clock, Core, Selection, VoiceId},
+    core::{Clock, Core},
     midi::MidiController,
     output::{OutputMessage, OutputSender},
     ui::{Controller, UiWriter},
@@ -33,12 +33,12 @@ pub async fn handle_event(
         }
         AppEvent::Ui(event) => {
             let selected = ui.selected();
-            let snapshot = core.snapshot(selected.voice, selected.slot);
+            let snapshot = core.snapshot(selected.voice, selected.slot());
             let updates = ui.handle(event, snapshot);
             for input in updates {
                 core.process(input).await;
             }
-            ui.publish(core.snapshot(ui.selected().voice, ui.selected().slot));
+            ui.publish(core.snapshot(ui.selected().voice, ui.selected().slot()));
         }
     }
 }
@@ -50,14 +50,8 @@ pub async fn run_core<C: Clock>(
     mut output: OutputSender,
     ui_writer: UiWriter,
 ) -> ! {
-    let mut ui = Controller::new(
-        ui_writer,
-        Selection {
-            voice: VoiceId(0),
-            slot: 10,
-        },
-    );
-    ui.publish(core.snapshot(ui.selected().voice, ui.selected().slot));
+    let mut ui = Controller::new(ui_writer);
+    ui.publish(core.snapshot(ui.selected().voice, ui.selected().slot()));
     let midi = MidiController::new();
     let mut last_tick = C::now_ms();
 

@@ -1,11 +1,12 @@
 use heapless::Vec;
 
 use crate::{
-    core::{ConsumerSnapshot, Input, ModeAxis, Selection, VoiceId, MAX_VOICES},
-    ui::{DisplaySnapshot, UiWriter},
+    core::{ConsumerSnapshot, Input, ModeAxis, VoiceId, MAX_VOICES},
+    ui::{DisplaySnapshot, Selection, UiWriter},
 };
 
 use super::section::Section;
+use super::selection::LANES_PER_SECTION;
 use super::snapshot::model;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -41,7 +42,7 @@ pub struct Controller {
 }
 
 impl Controller {
-    pub fn new(writer: UiWriter, selected: Selection) -> Self {
+    pub fn new(writer: UiWriter) -> Self {
         let mut tracks = [Track {
             idx: 0,
             voices: [VoiceId(0); MAX_VOICES],
@@ -55,7 +56,7 @@ impl Controller {
         Self {
             writer,
             tracks,
-            selected,
+            selected: Selection::default(),
             encoder_held: false,
             encoder_used: false,
             captured_buttons: 0,
@@ -85,8 +86,8 @@ impl Controller {
         let display = DisplaySnapshot {
             track,
             voice: self.selected.voice.0,
-            section: Section::of(self.selected.slot),
-            lane: Section::index_of(self.selected.slot),
+            section: self.selected.section,
+            lane: self.selected.lane,
             usb_connected: self.usb_connected,
             model: snapshot.as_ref().and_then(model),
         };
@@ -127,7 +128,7 @@ impl Controller {
                 updates
                     .push(Input::ControlUpdate {
                         voice: self.selected.voice,
-                        slot: self.selected.slot,
+                        slot: self.selected.slot(),
                         control: slot,
                         value: value as f32 / u16::MAX as f32,
                     })
@@ -163,7 +164,7 @@ impl Controller {
                     updates
                         .push(Input::ModeSet {
                             voice: self.selected.voice,
-                            slot: self.selected.slot,
+                            slot: self.selected.slot(),
                             axis,
                             index: next,
                         })
@@ -203,17 +204,11 @@ impl Controller {
                     if armed && self.encoder_held {
                         if let Some(track) = self.tracks.get(index as usize) {
                             if let Some(&voice) = track.voices[..track.count as usize].first() {
-                                self.select(Selection {
-                                    voice,
-                                    slot: Section::Modulation.slot(2),
-                                });
+                                self.select_voice(voice);
                             }
                         }
                     } else if lane && !captured && !self.encoder_held {
-                        self.select(Selection {
-                            voice: self.selected.voice,
-                            slot: Section::of(self.selected.slot).slot(index),
-                        });
+                        self.select_lane(index);
                     }
                 }
             }
@@ -226,10 +221,35 @@ impl Controller {
     }
 
     fn cycle_section(&mut self) {
-        let section = Section::of(self.selected.slot).next();
+        self.select_section(self.selected.section.next());
+    }
+
+    /// One mutator per selection axis.
+    ///
+    /// A gesture states only what it changes; the other axes are carried over
+    /// here instead of at every call site, so a new gesture cannot silently
+    /// reset a field it never meant to touch.
+    fn select_voice(&mut self, voice: VoiceId) {
         self.select(Selection {
-            voice: self.selected.voice,
-            slot: section.slot(Section::index_of(self.selected.slot)),
+            voice,
+            ..self.selected
+        });
+    }
+
+    fn select_section(&mut self, section: Section) {
+        self.select(Selection {
+            section,
+            ..self.selected
+        });
+    }
+
+    fn select_lane(&mut self, lane: u8) {
+        if lane >= LANES_PER_SECTION {
+            return;
+        }
+        self.select(Selection {
+            lane,
+            ..self.selected
         });
     }
 

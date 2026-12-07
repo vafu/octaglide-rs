@@ -4,6 +4,7 @@ mod display;
 mod encoder;
 mod envelope_plot;
 mod section;
+mod selection;
 mod snapshot;
 
 pub use buttons::{take_next_release, ButtonDebouncer};
@@ -12,6 +13,7 @@ pub(crate) use envelope_plot::{envelope_plot_level, lfo_plot_level};
 pub use display::draw_snapshot;
 pub use encoder::EncoderDecoder;
 pub use section::Section;
+pub use selection::Selection;
 
 #[cfg(test)]
 mod test;

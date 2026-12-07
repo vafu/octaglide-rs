@@ -1,12 +1,8 @@
-//! How the UI groups a voice's 16 consumers.
+//! How the UI groups a voice's 16 consumers into labelled sections.
 //!
-//! Core addresses slots flat (`0..SLOT_COUNT`); sections exist so the display
-//! can label a slot and so gestures can move between groups.
-
-use crate::core::SLOT_COUNT;
-
-/// How many slots each section groups.
-const SLOTS_PER_SECTION: u8 = 4;
+//! Core addresses slots flat and opaque; sections exist only so the display
+//! can label a group and so gestures can move between groups. The slot mapping
+//! lives in [`super::selection`].
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Section {
@@ -56,21 +52,4 @@ impl Section {
             Self::Reserved => "RSV",
         }
     }
-
-    /// Flat slot index for a slot within this section.
-    pub const fn slot(self, index: u8) -> u8 {
-        self.index() * SLOTS_PER_SECTION + index
-    }
-
-    /// The section a flat slot belongs to.
-    pub const fn of(slot: u8) -> Self {
-        Self::from_index(slot / SLOTS_PER_SECTION)
-    }
-
-    /// The index within its section for a flat slot.
-    pub const fn index_of(slot: u8) -> u8 {
-        slot % SLOTS_PER_SECTION
-    }
 }
-
-const _: () = assert!(SLOT_COUNT == SLOTS_PER_SECTION * Section::COUNT);

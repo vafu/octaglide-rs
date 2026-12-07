@@ -3,7 +3,7 @@ use midi_msg::{Channel, ChannelVoiceMsg, MidiMsg};
 
 use crate::{
     app_event::AppEvent,
-    core::{Core, Selection, VoiceId},
+    core::Core,
     midi::MidiController,
     runtime::{RuntimeStorage, handle_event},
     ui::Controller,
@@ -15,13 +15,7 @@ fn midi_note_reaches_core_output() {
         let storage: &'static mut RuntimeStorage = Box::leak(Box::new(RuntimeStorage::new()));
         let mut handles = storage.split();
         let mut core = Core::new(handles.output_sender.clone());
-        let mut ui = Controller::new(
-            handles.ui_writer.clone(),
-            Selection {
-                voice: VoiceId(0),
-                slot: 10,
-            },
-        );
+        let mut ui = Controller::new(handles.ui_writer.clone());
         let note = MidiMsg::ChannelVoice {
             channel: Channel::Ch1,
             msg: ChannelVoiceMsg::NoteOn {

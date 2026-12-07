@@ -252,7 +252,6 @@ impl Controllable for Glider {
             self.set(control, value);
         }
     }
-
 }
 
 impl Switchable for Glider {}

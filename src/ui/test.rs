@@ -1,7 +1,6 @@
 use crate::core::consumers::envelope::EnvelopeMode;
 use crate::core::VoiceId;
-use crate::ui::Section;
-use crate::ui::{Controller, UiEvent};
+use crate::ui::{Controller, Section, Selection, UiEvent};
 use futures::executor::block_on;
 use rtic_sync::signal::Signal;
 
@@ -23,13 +22,7 @@ fn snapshot_with_mode(mode: u8, mode_count: u8) -> crate::core::ConsumerSnapshot
 
 fn controller() -> Controller {
     let (writer, _) = Box::leak(Box::new(Signal::new())).split();
-    Controller::new(
-        writer,
-        crate::core::Selection {
-            voice: VoiceId(0),
-            slot: Section::Modulation.slot(2),
-        },
-    )
+    Controller::new(writer)
 }
 
 fn controller_with_reader() -> (
@@ -37,14 +30,17 @@ fn controller_with_reader() -> (
     rtic_sync::signal::SignalReader<'static, crate::ui::DisplaySnapshot>,
 ) {
     let (writer, reader) = Box::leak(Box::new(Signal::new())).split();
-    let ui = Controller::new(
-        writer,
-        crate::core::Selection {
-            voice: VoiceId(0),
-            slot: Section::Modulation.slot(2),
-        },
-    );
+    let ui = Controller::new(writer);
     (ui, reader)
+}
+
+#[test]
+fn default_selection_opens_on_mod1() {
+    let ui = controller();
+    assert_eq!(ui.selected().voice, VoiceId(0));
+    assert_eq!(ui.selected().section, Section::Modulation);
+    assert_eq!(ui.selected().lane, 0, "should open on MOD1");
+    assert_eq!(ui.selected(), Selection::default());
 }
 
 #[test]
@@ -63,45 +59,116 @@ fn publish_writes_only_when_the_display_changes() {
 }
 
 #[test]
-fn encoder_hold_and_button_release_selects_first_envelope() {
-    block_on(async {
-        let mut ui = controller();
-        let _first = ui.handle(
-            UiEvent::EncoderClick { pressed: true },
-            None,
-        );
-        assert_eq!(ui.selected().voice, VoiceId(0));
-        let pressed = ui.handle(
-            UiEvent::Button { index: 1, pressed: true },
-            None,
-        );
-        assert_eq!(ui.selected().voice, VoiceId(0));
-        let released = ui.handle(
-            UiEvent::Button { index: 1, pressed: false },
-            None,
-        );
-        assert_eq!(
-            ui.selected(),
-            crate::core::Selection {
-                voice: VoiceId(1),
-                slot: Section::Modulation.slot(2),
-            }
-        );
-    });
+fn slot_bridge_round_trips_sections_and_lanes() {
+    for section in Section::ALL {
+        for lane in 0..4 {
+            let slot = crate::core::Slot::of(section, lane);
+            assert_eq!(slot.section(), section);
+            assert_eq!(slot.lane(), lane);
+            let selection = Selection {
+                voice: VoiceId(0),
+                section,
+                lane,
+            };
+            assert_eq!(selection.slot(), slot);
+        }
+    }
+}
+
+#[test]
+fn publish_reports_the_three_selection_axes() {
+    let (mut ui, mut reader) = controller_with_reader();
+    ui.publish(None);
+    let display = reader.try_read().expect("publishes");
+    assert_eq!(display.track, 0);
+    assert_eq!(display.voice, 0);
+    assert_eq!(display.section, Section::Modulation);
+    assert_eq!(display.lane, 0);
+}
+
+#[test]
+fn encoder_hold_and_button_release_switches_only_the_voice() {
+    let mut ui = controller();
+    // Start on MOD3 so the assertion can tell a preserved lane from the old
+    // hardcoded reset.
+    ui.handle(UiEvent::Button { index: 2, pressed: true }, None);
+    ui.handle(UiEvent::Button { index: 2, pressed: false }, None);
+    assert_eq!(ui.selected().lane, 2);
+
+    ui.handle(UiEvent::EncoderClick { pressed: true }, None);
+    ui.handle(UiEvent::Button { index: 1, pressed: true }, None);
+    assert_eq!(ui.selected().voice, VoiceId(0));
+    ui.handle(UiEvent::Button { index: 1, pressed: false }, None);
+
+    assert_eq!(
+        ui.selected(),
+        Selection {
+            voice: VoiceId(1),
+            section: Section::Modulation,
+            lane: 2,
+        }
+    );
+}
+
+#[test]
+fn each_axis_changes_independently() {
+    // Start from a non-default selection so a reset is visible: V2, MOD lane 2.
+    let mut ui = controller();
+    ui.handle(UiEvent::EncoderClick { pressed: true }, None);
+    ui.handle(UiEvent::Button { index: 1, pressed: true }, None);
+    ui.handle(UiEvent::Button { index: 1, pressed: false }, None);
+    ui.handle(UiEvent::EncoderClick { pressed: false }, None);
+    assert_eq!(ui.selected().voice, VoiceId(1));
+    assert_eq!(ui.selected().section, Section::Modulation);
+
+    // Move to RSV lane 3.
+    ui.handle(UiEvent::EncoderClick { pressed: true }, None);
+    ui.handle(UiEvent::EncoderClick { pressed: false }, None);
+    assert_eq!(ui.selected().section, Section::Reserved);
+    ui.handle(UiEvent::Button { index: 2, pressed: true }, None);
+    ui.handle(UiEvent::Button { index: 2, pressed: false }, None);
+    let before = ui.selected();
+    assert_eq!(before.section, Section::Reserved);
+    assert_eq!(before.lane, 2);
+
+    // Voice: only the voice moves.
+    ui.handle(UiEvent::EncoderClick { pressed: true }, None);
+    ui.handle(UiEvent::Button { index: 0, pressed: true }, None);
+    ui.handle(UiEvent::Button { index: 0, pressed: false }, None);
+    ui.handle(UiEvent::EncoderClick { pressed: false }, None);
+    assert_eq!(ui.selected().voice, VoiceId(0));
+    assert_eq!(ui.selected().section, before.section, "voice switch moved the section");
+    assert_eq!(ui.selected().lane, before.lane, "voice switch moved the lane");
+
+    // Section: only the section moves; the lane index is preserved.
+    ui.handle(UiEvent::EncoderClick { pressed: true }, None);
+    ui.handle(UiEvent::EncoderClick { pressed: false }, None);
+    assert_eq!(ui.selected().section, Section::Sequencing);
+    assert_eq!(ui.selected().lane, before.lane, "section cycle moved the lane");
+    assert_eq!(ui.selected().voice, VoiceId(0), "section cycle moved the voice");
+
+    // Lane: only the lane moves.
+    let section = ui.selected().section;
+    ui.handle(UiEvent::Button { index: 3, pressed: true }, None);
+    ui.handle(UiEvent::Button { index: 3, pressed: false }, None);
+    assert_eq!(ui.selected().lane, 3);
+    assert_eq!(ui.selected().section, section, "lane switch moved the section");
+    assert_eq!(ui.selected().voice, VoiceId(0), "lane switch moved the voice");
 }
 
 #[test]
 fn lane_button_without_modifier_selects_lane() {
     let mut ui = controller();
-    let _ = ui.handle(
-        UiEvent::Button { index: 3, pressed: true },
-        None,
+    ui.handle(UiEvent::Button { index: 3, pressed: true }, None);
+    ui.handle(UiEvent::Button { index: 3, pressed: false }, None);
+    assert_eq!(
+        ui.selected(),
+        Selection {
+            voice: VoiceId(0),
+            section: Section::Modulation,
+            lane: 3,
+        }
     );
-    let released = ui.handle(
-        UiEvent::Button { index: 3, pressed: false },
-        None,
-    );
-    assert_eq!(ui.selected(), crate::core::Selection { voice: VoiceId(0), slot: Section::Modulation.slot(3) });
 }
 
 #[test]
@@ -126,7 +193,7 @@ fn slider_after_voice_selection_targets_the_new_voice() {
         updates.first(),
         Some(crate::core::Input::ControlUpdate {
             voice: VoiceId(1),
-            slot: 10,
+            slot: crate::core::Slot(8),
             ..
         })
     ));
@@ -145,7 +212,7 @@ fn encoder_wraps_the_mode_index_in_the_ui() {
         updates.first(),
         Some(crate::core::Input::ModeSet {
             voice: VoiceId(0),
-            slot: 10,
+            slot: crate::core::Slot(8),
             axis: crate::core::ModeAxis::Main,
             index: 0
         })
@@ -195,7 +262,7 @@ fn slider_pickup_uses_previous_physical_position() {
         accepted.first(),
         Some(crate::core::Input::ControlUpdate {
             voice: VoiceId(0),
-            slot: 10,
+            slot: crate::core::Slot(8),
             control: 0,
             ..
         })
@@ -238,7 +305,7 @@ fn usb_status_publishes_without_changing_selection() {
         None,
     );
     assert!(updates.is_empty());
-    assert_eq!(ui.selected(), crate::core::Selection { voice: VoiceId(0), slot: Section::Modulation.slot(2) });
+    assert_eq!(ui.selected(), Selection::default());
 }
 
 #[test]
@@ -251,24 +318,24 @@ fn envelope_mode_indices_round_trip() {
 #[test]
 fn idle_encoder_click_cycles_sections() {
     let mut ui = controller();
-    assert_eq!(Section::of(ui.selected().slot), Section::Modulation);
+    assert_eq!(ui.selected().section, Section::Modulation);
     ui.handle(UiEvent::EncoderClick { pressed: true }, None);
     ui.handle(UiEvent::EncoderClick { pressed: false }, None);
-    assert_eq!(Section::of(ui.selected().slot), Section::Reserved);
+    assert_eq!(ui.selected().section, Section::Reserved);
     ui.handle(UiEvent::EncoderClick { pressed: true }, None);
     ui.handle(UiEvent::EncoderClick { pressed: false }, None);
-    assert_eq!(Section::of(ui.selected().slot), Section::Sequencing);
+    assert_eq!(ui.selected().section, Section::Sequencing);
 }
 
 #[test]
 fn chorded_encoder_click_does_not_cycle_sections() {
     let mut ui = controller();
-    let before = Section::of(ui.selected().slot);
+    let before = ui.selected().section;
     ui.handle(UiEvent::EncoderClick { pressed: true }, None);
     ui.handle(UiEvent::Button { index: 0, pressed: true }, None);
     ui.handle(UiEvent::Button { index: 0, pressed: false }, None);
     ui.handle(UiEvent::EncoderClick { pressed: false }, None);
-    assert_eq!(Section::of(ui.selected().slot), before, "a chord must not cycle");
+    assert_eq!(ui.selected().section, before, "a chord must not cycle");
 }
 
 #[test]
@@ -276,10 +343,11 @@ fn slot_button_selects_within_current_section() {
     let mut ui = controller();
     ui.handle(UiEvent::EncoderClick { pressed: true }, None);
     ui.handle(UiEvent::EncoderClick { pressed: false }, None);
-    let section = Section::of(ui.selected().slot);
+    let section = ui.selected().section;
     ui.handle(UiEvent::Button { index: 2, pressed: true }, None);
     ui.handle(UiEvent::Button { index: 2, pressed: false }, None);
-    assert_eq!(ui.selected().slot, section.slot(2));
+    assert_eq!(ui.selected().lane, 2);
+    assert_eq!(ui.selected().section, section);
 }
 
 #[test]
@@ -310,7 +378,7 @@ fn secondary_turn_does_not_cycle_section_on_release() {
     snap.mode_counts[1] = 3;
     ui.handle(UiEvent::Encoder { increment: true }, Some(snap));
     ui.handle(UiEvent::EncoderClick { pressed: false }, None);
-    assert_eq!(Section::of(ui.selected().slot), Section::Modulation);
+    assert_eq!(ui.selected().section, Section::Modulation);
 }
 
 #[test]
@@ -321,5 +389,5 @@ fn slider_move_while_held_does_not_cycle_section_on_release() {
     let snap = snapshot([None; 8]);
     ui.handle(UiEvent::Slider { index: 0, value: u16::MAX }, Some(snap));
     ui.handle(UiEvent::EncoderClick { pressed: false }, None);
-    assert_eq!(Section::of(ui.selected().slot), Section::Modulation);
+    assert_eq!(ui.selected().section, Section::Modulation);
 }

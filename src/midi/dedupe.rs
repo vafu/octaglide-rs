@@ -180,7 +180,7 @@ mod tests {
         let encoded = MidiController::new()
             .encode(VoiceOutput::Control {
                 voice: VoiceId(0),
-                slot: 0,
+                lane: 0,
                 value,
             })
             .expect("encodes");

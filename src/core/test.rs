@@ -87,9 +87,9 @@ fn octave_transforms_note_events_without_midi_channels() {
 fn snapshot_rejects_unknown_voice_and_slot() {
     let (output, _receiver) = voice_outputs();
     let core = super::Core::new(output);
-    assert!(core.snapshot(VoiceId(9), 8).is_none());
-    assert!(core.snapshot(VoiceId(0), 17).is_none());
-    assert!(core.snapshot(VoiceId(0), 10).is_some());
+    assert!(core.snapshot(VoiceId(9), super::Slot(8)).is_none());
+    assert!(core.snapshot(VoiceId(0), super::Slot(17)).is_none());
+    assert!(core.snapshot(VoiceId(0), super::Slot(10)).is_some());
 }
 
 #[test]
@@ -97,16 +97,16 @@ fn addressed_control_reaches_only_its_slot() {
     let (output, _receiver) = voice_outputs();
     let mut core = super::Core::new(output);
     let before = core
-        .snapshot(VoiceId(0), 11)
+        .snapshot(VoiceId(0), super::Slot(11))
         .unwrap();
     block_on(core.process(Input::ControlUpdate {
         voice: VoiceId(0),
-        slot: 4,
+        slot: super::Slot(4),
         control: 0,
         value: 1.0,
     }));
     let after = core
-        .snapshot(VoiceId(0), 11)
+        .snapshot(VoiceId(0), super::Slot(11))
         .unwrap();
     assert_eq!(before, after, "a Voicing control must not touch Modulation");
 }
@@ -116,7 +116,7 @@ fn note_broadcast_reaches_every_slot_that_wants_notes() {
     let (output, _receiver) = voice_outputs();
     let mut core = super::Core::new(output);
     let envelope = core
-        .snapshot(VoiceId(0), 10)
+        .snapshot(VoiceId(0), super::Slot(10))
         .unwrap();
     assert_eq!(envelope.kind, ConsumerKind::ModTrigger);
     // Octave emits a transposed note, proving voicing ran.

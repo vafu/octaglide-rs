@@ -6,7 +6,7 @@ use std::time::Duration;
 use crate::{
     app_event::AppEvent,
     runtime::{RuntimeStorage, handle_event},
-    core::{Core, Selection, VoiceId},
+    core::Core,
     midi::MidiController,
     ui::Controller,
 };
@@ -20,11 +20,8 @@ fn midi_note_does_not_publish_a_snapshot() {
         let storage: &'static mut RuntimeStorage = Box::leak(Box::new(RuntimeStorage::new()));
         let mut handles = storage.split();
         let mut core = Core::new(handles.output_sender.clone());
-        let mut ui = Controller::new(
-            handles.ui_writer.clone(),
-            Selection { voice: VoiceId(0), slot: 10 },
-        );
-        ui.publish(core.snapshot(ui.selected().voice, ui.selected().slot));
+        let mut ui = Controller::new(handles.ui_writer.clone());
+        ui.publish(core.snapshot(ui.selected().voice, ui.selected().slot()));
         assert!(handles.ui_reader.try_read().is_some());
 
         let note = midi_msg::MidiMsg::ChannelVoice {

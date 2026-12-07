@@ -4,7 +4,7 @@ use crate::output::{OutputMessage, OutputSender};
 
 use super::consumers::{Glider, ModLaneConsumer, Noop, Octave, SlotConsumer};
 use super::{
-    Core, HeldNotes, Input, NoteKind, NoteTransition, OutputEvents, Selection, Voice, VoiceId,
+    Core, HeldNotes, Input, NoteKind, NoteTransition, OutputEvents, Slot, Voice, VoiceId,
     MAX_VOICES,
 };
 
@@ -74,7 +74,7 @@ impl Core {
         self.emit(out).await;
     }
 
-    pub fn snapshot(&self, voice: VoiceId, slot: u8) -> Option<super::ConsumerSnapshot> {
+    pub fn snapshot(&self, voice: VoiceId, slot: Slot) -> Option<super::ConsumerSnapshot> {
         self.voice(voice).and_then(|voice| voice.snapshot(slot))
     }
 
@@ -118,11 +118,3 @@ fn update_notes(notes: &mut HeldNotes, transition: NoteTransition) -> NoteTransi
     }
 }
 
-impl Default for Selection {
-    fn default() -> Self {
-        Self {
-            voice: VoiceId(0),
-            slot: 10,
-        }
-    }
-}

@@ -94,12 +94,12 @@ impl Trigger {
 #[enum_dispatch]
 pub trait Controllable {
     /// Current normalized value of a control slot, if the slot is declared.
-    fn control_slot_value(&self, _slot: u8) -> Option<f32> {
+    fn control_slot_value(&self, _control: u8) -> Option<f32> {
         None
     }
 
     /// Applies a normalized control value. Undeclared slots are ignored.
-    fn set_control(&mut self, _slot: u8, _value: f32) {}
+    fn set_control(&mut self, _control: u8, _value: f32) {}
 }
 
 /// Which selectable axis an encoder turn addresses.
