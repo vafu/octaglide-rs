@@ -6,6 +6,7 @@ mod control;
 mod core;
 mod modulator;
 mod notes;
+mod routing;
 mod voice;
 
 use heapless::Vec;
@@ -13,17 +14,18 @@ use heapless::Vec;
 use crate::output::OutputSender;
 
 pub use self::clock::Clock;
-pub use self::consumers::{
-    Consumer, ConsumerKind, Routing, SlotConsumer, CONTROL_SLOTS,
-};
+#[cfg(test)]
+pub use self::consumers::Mutator;
+pub use self::consumers::envelope::params::{EnvelopeMode, EnvelopeParams, EnvelopeStageParams};
+pub use self::consumers::lfo::LfoParams;
+pub use self::consumers::{CONTROL_SLOTS, LaneMode, SlotConsumer};
 pub use self::modulator::{
-    Controllable, Gate, ModeAxis, Modulation, NoteRole, Switchable, Timed, Trigger,
+    Activity, Controllable, ModeAxis, Modulation, Observable, Switchable, Timed, Trigger,
 };
-pub use self::consumers::envelope::params::{
-    EnvelopeMode, EnvelopeParams, EnvelopeStageParams,
-};
-pub use self::consumers::lfo::{LfoParams, SHAPE_COUNT};
 pub use self::notes::{HeldNotes, NoteKind, NoteTransition};
+pub use self::routing::{Kind, LANE_CC, Routes, lane_cc};
+#[cfg(test)]
+pub use self::routing::{PATCH, ROUTES};
 
 #[cfg(target_os = "none")]
 pub(crate) use control::normalize_adc_10bit;
@@ -31,12 +33,24 @@ pub(crate) use control::normalize_adc_10bit;
 /// A semantic output produced by a voice or modulator.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum VoiceOutput {
-    NoteOn { voice: VoiceId, note: u8, velocity: u8 },
-    NoteOff { voice: VoiceId, note: u8, velocity: u8 },
+    NoteOn {
+        voice: VoiceId,
+        note: u8,
+        velocity: u8,
+    },
+    NoteOff {
+        voice: VoiceId,
+        note: u8,
+        velocity: u8,
+    },
     /// -1.0..=1.0 of the configured bend range.
     PitchBend { voice: VoiceId, amount: f32 },
     /// 0.0..=1.0 control value for one of the voice's modulation outputs.
-    Control { voice: VoiceId, lane: u8, value: f32 },
+    Control {
+        voice: VoiceId,
+        lane: u8,
+        value: f32,
+    },
 }
 
 /// Total addressable consumers per voice.
@@ -61,6 +75,13 @@ pub struct Core {
     output: OutputSender,
 }
 
+/// Whether Core acted on an input.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Routed {
+    Unhandled,
+    Handled,
+}
+
 /// Semantic input consumed by Core.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Input {
@@ -69,6 +90,12 @@ pub enum Input {
         voice: VoiceId,
         slot: Slot,
         control: u8,
+        value: f32,
+    },
+    /// A control change routed to a consumer. `value` is 0.0..=1.0.
+    Control {
+        voice: VoiceId,
+        cc: u8,
         value: f32,
     },
     /// Select one of a consumer's modes by index. The UI owns wrapping.
@@ -100,15 +127,34 @@ pub const MAX_VOICES: usize = 4;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct VoiceId(pub u8);
 
+/// Number of modulation lanes per voice.
+pub const LANE_COUNT: usize = 4;
+
 /// Snapshot of one consumer for UI display.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ConsumerSnapshot {
-    pub kind: ConsumerKind,
+    pub kind: Kind,
     pub controls: [Option<f32>; CONTROL_SLOTS],
     /// Selected index on [Main, Secondary].
     pub modes: [u8; 2],
     /// Selectable count on [Main, Secondary]; zero means not switchable.
     pub mode_counts: [u8; 2],
+}
+
+/// Live status of one consumer plus its voice's lane summary.
+///
+/// This is a pure query result: core keeps no notion of which consumer is
+/// "observed". The caller supplies the address, so the selection is the UI's
+/// business and never core state.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Status {
+    /// Snapshot of the queried consumer, if its address is valid.
+    pub consumer: Option<ConsumerSnapshot>,
+    /// Live playback state of the queried consumer.
+    pub activity: Activity,
+    /// Current output level of each modulation lane on the queried voice.
+    /// `None` means the lane is not producing a level.
+    pub lanes: [Option<f32>; LANE_COUNT],
 }
 
 #[cfg(test)]

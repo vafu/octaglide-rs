@@ -1,4 +1,4 @@
-use crate::runtime::{RuntimeStorage};
+use crate::runtime::RuntimeStorage;
 
 #[test]
 fn split_produces_every_channel_endpoint() {
@@ -14,15 +14,15 @@ fn cloned_senders_reach_the_same_receiver() {
     let mut handles = storage.split();
     let mut extra = handles.app_sender.clone();
     extra
-        .try_send(crate::app_event::AppEvent::Ui(crate::ui::UiEvent::UsbConnection {
-            connected: true,
-        }))
+        .try_send(crate::app_event::AppEvent::Ui(
+            crate::ui::UiEvent::UsbConnection { connected: true },
+        ))
         .unwrap();
     assert!(matches!(
         handles.app_receiver.try_recv(),
-        Ok(crate::app_event::AppEvent::Ui(crate::ui::UiEvent::UsbConnection {
-            connected: true
-        }))
+        Ok(crate::app_event::AppEvent::Ui(
+            crate::ui::UiEvent::UsbConnection { connected: true }
+        ))
     ));
 }
 
@@ -37,6 +37,8 @@ fn signal_round_trips_a_snapshot() {
         lane: 2,
         usb_connected: false,
         model: None,
+        playhead: None,
+        lanes: [None; crate::core::LANE_COUNT],
     };
     handles.ui_writer.write(snapshot);
     assert_eq!(handles.ui_reader.try_read(), Some(snapshot));

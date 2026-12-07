@@ -1,13 +1,13 @@
 use heapless::Vec;
 
 use crate::{
-    core::{ConsumerSnapshot, Input, ModeAxis, VoiceId, MAX_VOICES},
+    core::{ConsumerSnapshot, Input, MAX_VOICES, ModeAxis, Status, VoiceId},
     ui::{DisplaySnapshot, Selection, UiWriter},
 };
 
 use super::section::Section;
 use super::selection::LANES_PER_SECTION;
-use super::snapshot::model;
+use super::snapshot::{model, playhead};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Track {
@@ -77,19 +77,24 @@ impl Controller {
         self.selected
     }
 
-    pub fn publish(&mut self, snapshot: Option<ConsumerSnapshot>) {
+    pub fn publish(&mut self, status: Status) {
         let track = self
             .tracks
             .iter()
             .find(|track| track.voices[..track.count as usize].contains(&self.selected.voice))
             .map_or(0, |track| track.idx);
+        let model = status.consumer.as_ref().and_then(model);
         let display = DisplaySnapshot {
             track,
             voice: self.selected.voice.0,
             section: self.selected.section,
             lane: self.selected.lane,
             usb_connected: self.usb_connected,
-            model: snapshot.as_ref().and_then(model),
+            playhead: model
+                .as_ref()
+                .and_then(|model| playhead(model, status.activity)),
+            lanes: status.lanes,
+            model,
         };
         if self.last_published != Some(display) {
             self.last_published = Some(display);
@@ -155,7 +160,9 @@ impl Controller {
                     .as_ref()
                     .map_or(0, |snapshot| snapshot.mode_counts[index]);
                 if count > 0 {
-                    let current = snapshot.as_ref().map_or(0, |snapshot| snapshot.modes[index]);
+                    let current = snapshot
+                        .as_ref()
+                        .map_or(0, |snapshot| snapshot.modes[index]);
                     let next = if increment {
                         (current + 1) % count
                     } else {
@@ -202,10 +209,10 @@ impl Controller {
                     self.armed_buttons &= !mask;
                     self.lane_buttons &= !mask;
                     if armed && self.encoder_held {
-                        if let Some(track) = self.tracks.get(index as usize) {
-                            if let Some(&voice) = track.voices[..track.count as usize].first() {
-                                self.select_voice(voice);
-                            }
+                        if let Some(track) = self.tracks.get(index as usize)
+                            && let Some(&voice) = track.voices[..track.count as usize].first()
+                        {
+                            self.select_voice(voice);
                         }
                     } else if lane && !captured && !self.encoder_held {
                         self.select_lane(index);

@@ -5,29 +5,7 @@ use enum_dispatch::enum_dispatch;
 use crate::core::OutputEvents;
 // `#[enum_dispatch]` on a trait generates impls for every enum linked to it,
 // so that enum must be nameable here.
-use crate::core::consumers::SlotConsumer;
-
-/// A content-free gate edge delivered to modulation lanes.
-///
-/// Core derives these from the held-note stack; lanes decide what to do.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Gate {
-    /// At least one note is held (a press arrived).
-    Start,
-    /// The last held note was released.
-    Stop,
-}
-
-/// How a consumer participates in the note fan-out.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum NoteRole {
-    /// Receives full note events (voicing consumers: octave, glide).
-    Full,
-    /// Receives only content-free [`Gate`] edges (modulation lanes).
-    Gate,
-    /// Receives nothing (inert slots).
-    None,
-}
+use crate::core::consumers::{Glider, ModLaneConsumer, Noop, Octave, SlotConsumer};
 
 /// How a lane starts and repeats.
 ///
@@ -44,9 +22,18 @@ pub enum Trigger {
 }
 
 impl Trigger {
-    pub const NOTE_ONCE: Self = Self::NoteOnce { note_trigger: true, looping: false };
-    pub const NOTE_LOOP: Self = Self::NoteLoop { note_trigger: true, looping: true };
-    pub const FREE_LOOP: Self = Self::FreeLoop { note_trigger: false, looping: true };
+    pub const NOTE_ONCE: Self = Self::NoteOnce {
+        note_trigger: true,
+        looping: false,
+    };
+    pub const NOTE_LOOP: Self = Self::NoteLoop {
+        note_trigger: true,
+        looping: true,
+    };
+    pub const FREE_LOOP: Self = Self::FreeLoop {
+        note_trigger: false,
+        looping: true,
+    };
 
     /// Whether a cycle restarts after it completes.
     pub const fn loops(self) -> bool {
@@ -128,6 +115,35 @@ pub trait Switchable {
     fn set_mode(&mut self, _axis: ModeAxis, _index: u8) {}
 }
 
+/// Live playback state of one consumer, for display only.
+///
+/// This is a pure snapshot computed on demand; core keeps no notion of what is
+/// being observed. The UI decides which consumer to query.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Activity {
+    /// Nothing is moving (idle slot, finished cycle, passthrough).
+    Idle,
+    /// A free-running oscillator's cycle position, `0.0..1.0`.
+    Lfo { phase: f32 },
+    /// An envelope's stage index into its sequence, `0.0..1.0` progress within
+    /// the stage (holds report `0.0`), and its output level `0.0..1.0`.
+    Envelope {
+        stage: u8,
+        progress: f32,
+        level: f32,
+    },
+}
+
+/// A consumer that can report its live playback state.
+///
+/// The default is [`Activity::Idle`]: consumers without moving state opt out.
+#[enum_dispatch]
+pub trait Observable {
+    fn activity(&self) -> Activity {
+        Activity::Idle
+    }
+}
+
 /// A slot occupant that produces timed output.
 ///
 /// `advance` is called once per tick. Returning `None` means the consumer
@@ -156,4 +172,9 @@ pub trait Modulation: Controllable {
     fn set_looping(&mut self, _looping: bool) {}
 
     fn advance(&mut self, delta_ms: u32) -> Option<f32>;
+
+    /// Applies a raw input CC value (0.0..=1.0) as a shape parameter.
+    ///
+    /// Shapes that do not accept an input CC keep the default no-op.
+    fn apply_input(&mut self, _value: f32) {}
 }

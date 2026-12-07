@@ -1,12 +1,9 @@
 use heapless::Vec;
 use midi_msg::{Channel, ChannelVoiceMsg, ControlChange, MidiMsg};
 
-use crate::{
-    core::{Input, NoteKind, NoteTransition, VoiceId},
-    output::{OutputMessage, OutputSender},
-};
+use crate::core::{Input, NoteKind, NoteTransition, VoiceId, lane_cc};
 
-const ROUTES: [(Channel, VoiceId); 8] = [
+const CHANNEL_ROUTES: [(Channel, VoiceId); 8] = [
     (Channel::Ch1, VoiceId(0)),
     (Channel::Ch2, VoiceId(1)),
     (Channel::Ch3, VoiceId(2)),
@@ -18,8 +15,6 @@ const ROUTES: [(Channel, VoiceId); 8] = [
 ];
 
 const OUTPUT_CHANNELS: [Channel; 4] = [Channel::Ch1, Channel::Ch2, Channel::Ch3, Channel::Ch4];
-// Four modulation lanes per voice. Mod N maps to CC N: MOD1..MOD4 -> CC 1..4.
-const OUTPUT_CC: [[u8; 4]; 4] = [[1, 2, 3, 4], [1, 2, 3, 4], [1, 2, 3, 4], [1, 2, 3, 4]];
 
 /// One semantic output encoded for the wire.
 ///
@@ -45,7 +40,7 @@ impl MidiController {
             | MidiMsg::RunningChannelVoice { channel, msg } => (*channel, msg),
             _ => return None,
         };
-        let voices = ROUTES
+        let voices = CHANNEL_ROUTES
             .iter()
             .filter(|(candidate, _)| *candidate == channel)
             .map(|(_, voice)| *voice);
@@ -54,7 +49,11 @@ impl MidiController {
             let input = match voice_msg {
                 ChannelVoiceMsg::NoteOn { note, velocity } => Input::Note(NoteTransition {
                     voice,
-                    kind: if *velocity == 0 { NoteKind::Release } else { NoteKind::Press },
+                    kind: if *velocity == 0 {
+                        NoteKind::Release
+                    } else {
+                        NoteKind::Press
+                    },
                     note: *note,
                     velocity: *velocity,
                     previous_top: None,
@@ -72,6 +71,14 @@ impl MidiController {
                     new_top: None,
                     any_held: false,
                 }),
+                ChannelVoiceMsg::ControlChange {
+                    control: ControlChange::CC { control, value },
+                } => Input::Control {
+                    voice,
+                    cc: *control,
+                    value: *value as f32 / 127.0,
+                },
+                // LSB halves and semantic CC variants stay raw for now.
                 _ => return None,
             };
             out.push(input).ok();
@@ -79,26 +86,25 @@ impl MidiController {
         Some(out)
     }
 
-    pub fn is_passthrough(&self, msg: &MidiMsg) -> bool {
-        !matches!(msg, MidiMsg::ChannelVoice { .. } | MidiMsg::RunningChannelVoice { .. })
-            || self.translate(msg).is_none()
-    }
-
-    pub async fn send_raw(&self, msg: MidiMsg, sender: &mut OutputSender) {
-        sender.send(OutputMessage::Raw(msg)).await.ok();
-    }
-
     pub fn encode(&self, output: crate::core::VoiceOutput) -> Option<Encoded> {
         let channel = |voice: VoiceId| OUTPUT_CHANNELS.get(voice.0 as usize).copied();
         match output {
-            crate::core::VoiceOutput::NoteOn { voice, note, velocity } => Some(Encoded {
+            crate::core::VoiceOutput::NoteOn {
+                voice,
+                note,
+                velocity,
+            } => Some(Encoded {
                 msb: MidiMsg::ChannelVoice {
                     channel: channel(voice)?,
                     msg: ChannelVoiceMsg::NoteOn { note, velocity },
                 },
                 lsb: None,
             }),
-            crate::core::VoiceOutput::NoteOff { voice, note, velocity } => Some(Encoded {
+            crate::core::VoiceOutput::NoteOff {
+                voice,
+                note,
+                velocity,
+            } => Some(Encoded {
                 msb: MidiMsg::ChannelVoice {
                     channel: channel(voice)?,
                     msg: ChannelVoiceMsg::NoteOff { note, velocity },
@@ -106,8 +112,7 @@ impl MidiController {
                 lsb: None,
             }),
             crate::core::VoiceOutput::PitchBend { voice, amount } => {
-                let bend = (8192.0 + amount.clamp(-1.0, 1.0) * 8191.0)
-                    .clamp(0.0, 16383.0) as u16;
+                let bend = (8192.0 + amount.clamp(-1.0, 1.0) * 8191.0).clamp(0.0, 16383.0) as u16;
                 Some(Encoded {
                     msb: MidiMsg::ChannelVoice {
                         channel: channel(voice)?,
@@ -117,7 +122,9 @@ impl MidiController {
                 })
             }
             crate::core::VoiceOutput::Control { voice, lane, value } => {
-                let control = *OUTPUT_CC.get(voice.0 as usize)?.get(lane as usize)?;
+                // Lane output uses the same CC the lane owns as input, so the
+                // wire and the core routing table cannot drift.
+                let control = lane_cc(lane)?;
                 let channel = channel(voice)?;
                 // 14-bit value split into a 7-bit MSB (the CC number itself)
                 // and a 7-bit LSB on the paired controller (control + 32).
@@ -145,5 +152,4 @@ impl MidiController {
             }
         }
     }
-
 }

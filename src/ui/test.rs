@@ -1,15 +1,23 @@
-use crate::core::consumers::envelope::EnvelopeMode;
 use crate::core::VoiceId;
+use crate::core::consumers::envelope::EnvelopeMode;
 use crate::ui::{Controller, Section, Selection, UiEvent};
 use futures::executor::block_on;
 use rtic_sync::signal::Signal;
 
 fn snapshot(controls: [Option<f32>; 8]) -> crate::core::ConsumerSnapshot {
     crate::core::ConsumerSnapshot {
-        kind: crate::core::ConsumerKind::ModTrigger,
+        kind: crate::core::Kind::ModLane { lane: 0 },
         controls,
         modes: [0, 0],
         mode_counts: [3, 0],
+    }
+}
+
+fn status(consumer: Option<crate::core::ConsumerSnapshot>) -> crate::core::Status {
+    crate::core::Status {
+        consumer,
+        activity: crate::core::Activity::Idle,
+        lanes: [None; crate::core::LANE_COUNT],
     }
 }
 
@@ -48,13 +56,22 @@ fn publish_writes_only_when_the_display_changes() {
     let (mut ui, mut reader) = controller_with_reader();
     let target = snapshot([Some(0.5), None, None, None, None, None, None, None]);
 
-    ui.publish(Some(target));
+    ui.publish(status(Some(target)));
     assert!(reader.try_read().is_some());
 
-    ui.publish(Some(target));
+    ui.publish(status(Some(target)));
     assert!(reader.try_read().is_none());
 
-    ui.publish(Some(snapshot([Some(0.25), None, None, None, None, None, None, None])));
+    ui.publish(status(Some(snapshot([
+        Some(0.25),
+        None,
+        None,
+        None,
+        None,
+        None,
+        None,
+        None,
+    ]))));
     assert!(reader.try_read().is_some());
 }
 
@@ -78,7 +95,7 @@ fn slot_bridge_round_trips_sections_and_lanes() {
 #[test]
 fn publish_reports_the_three_selection_axes() {
     let (mut ui, mut reader) = controller_with_reader();
-    ui.publish(None);
+    ui.publish(status(None));
     let display = reader.try_read().expect("publishes");
     assert_eq!(display.track, 0);
     assert_eq!(display.voice, 0);
@@ -91,14 +108,38 @@ fn encoder_hold_and_button_release_switches_only_the_voice() {
     let mut ui = controller();
     // Start on MOD3 so the assertion can tell a preserved lane from the old
     // hardcoded reset.
-    ui.handle(UiEvent::Button { index: 2, pressed: true }, None);
-    ui.handle(UiEvent::Button { index: 2, pressed: false }, None);
+    ui.handle(
+        UiEvent::Button {
+            index: 2,
+            pressed: true,
+        },
+        None,
+    );
+    ui.handle(
+        UiEvent::Button {
+            index: 2,
+            pressed: false,
+        },
+        None,
+    );
     assert_eq!(ui.selected().lane, 2);
 
     ui.handle(UiEvent::EncoderClick { pressed: true }, None);
-    ui.handle(UiEvent::Button { index: 1, pressed: true }, None);
+    ui.handle(
+        UiEvent::Button {
+            index: 1,
+            pressed: true,
+        },
+        None,
+    );
     assert_eq!(ui.selected().voice, VoiceId(0));
-    ui.handle(UiEvent::Button { index: 1, pressed: false }, None);
+    ui.handle(
+        UiEvent::Button {
+            index: 1,
+            pressed: false,
+        },
+        None,
+    );
 
     assert_eq!(
         ui.selected(),
@@ -115,8 +156,20 @@ fn each_axis_changes_independently() {
     // Start from a non-default selection so a reset is visible: V2, MOD lane 2.
     let mut ui = controller();
     ui.handle(UiEvent::EncoderClick { pressed: true }, None);
-    ui.handle(UiEvent::Button { index: 1, pressed: true }, None);
-    ui.handle(UiEvent::Button { index: 1, pressed: false }, None);
+    ui.handle(
+        UiEvent::Button {
+            index: 1,
+            pressed: true,
+        },
+        None,
+    );
+    ui.handle(
+        UiEvent::Button {
+            index: 1,
+            pressed: false,
+        },
+        None,
+    );
     ui.handle(UiEvent::EncoderClick { pressed: false }, None);
     assert_eq!(ui.selected().voice, VoiceId(1));
     assert_eq!(ui.selected().section, Section::Modulation);
@@ -125,42 +178,114 @@ fn each_axis_changes_independently() {
     ui.handle(UiEvent::EncoderClick { pressed: true }, None);
     ui.handle(UiEvent::EncoderClick { pressed: false }, None);
     assert_eq!(ui.selected().section, Section::Reserved);
-    ui.handle(UiEvent::Button { index: 2, pressed: true }, None);
-    ui.handle(UiEvent::Button { index: 2, pressed: false }, None);
+    ui.handle(
+        UiEvent::Button {
+            index: 2,
+            pressed: true,
+        },
+        None,
+    );
+    ui.handle(
+        UiEvent::Button {
+            index: 2,
+            pressed: false,
+        },
+        None,
+    );
     let before = ui.selected();
     assert_eq!(before.section, Section::Reserved);
     assert_eq!(before.lane, 2);
 
     // Voice: only the voice moves.
     ui.handle(UiEvent::EncoderClick { pressed: true }, None);
-    ui.handle(UiEvent::Button { index: 0, pressed: true }, None);
-    ui.handle(UiEvent::Button { index: 0, pressed: false }, None);
+    ui.handle(
+        UiEvent::Button {
+            index: 0,
+            pressed: true,
+        },
+        None,
+    );
+    ui.handle(
+        UiEvent::Button {
+            index: 0,
+            pressed: false,
+        },
+        None,
+    );
     ui.handle(UiEvent::EncoderClick { pressed: false }, None);
     assert_eq!(ui.selected().voice, VoiceId(0));
-    assert_eq!(ui.selected().section, before.section, "voice switch moved the section");
-    assert_eq!(ui.selected().lane, before.lane, "voice switch moved the lane");
+    assert_eq!(
+        ui.selected().section,
+        before.section,
+        "voice switch moved the section"
+    );
+    assert_eq!(
+        ui.selected().lane,
+        before.lane,
+        "voice switch moved the lane"
+    );
 
     // Section: only the section moves; the lane index is preserved.
     ui.handle(UiEvent::EncoderClick { pressed: true }, None);
     ui.handle(UiEvent::EncoderClick { pressed: false }, None);
     assert_eq!(ui.selected().section, Section::Sequencing);
-    assert_eq!(ui.selected().lane, before.lane, "section cycle moved the lane");
-    assert_eq!(ui.selected().voice, VoiceId(0), "section cycle moved the voice");
+    assert_eq!(
+        ui.selected().lane,
+        before.lane,
+        "section cycle moved the lane"
+    );
+    assert_eq!(
+        ui.selected().voice,
+        VoiceId(0),
+        "section cycle moved the voice"
+    );
 
     // Lane: only the lane moves.
     let section = ui.selected().section;
-    ui.handle(UiEvent::Button { index: 3, pressed: true }, None);
-    ui.handle(UiEvent::Button { index: 3, pressed: false }, None);
+    ui.handle(
+        UiEvent::Button {
+            index: 3,
+            pressed: true,
+        },
+        None,
+    );
+    ui.handle(
+        UiEvent::Button {
+            index: 3,
+            pressed: false,
+        },
+        None,
+    );
     assert_eq!(ui.selected().lane, 3);
-    assert_eq!(ui.selected().section, section, "lane switch moved the section");
-    assert_eq!(ui.selected().voice, VoiceId(0), "lane switch moved the voice");
+    assert_eq!(
+        ui.selected().section,
+        section,
+        "lane switch moved the section"
+    );
+    assert_eq!(
+        ui.selected().voice,
+        VoiceId(0),
+        "lane switch moved the voice"
+    );
 }
 
 #[test]
 fn lane_button_without_modifier_selects_lane() {
     let mut ui = controller();
-    ui.handle(UiEvent::Button { index: 3, pressed: true }, None);
-    ui.handle(UiEvent::Button { index: 3, pressed: false }, None);
+    ui.handle(
+        UiEvent::Button {
+            index: 3,
+            pressed: true,
+        },
+        None,
+    );
+    ui.handle(
+        UiEvent::Button {
+            index: 3,
+            pressed: false,
+        },
+        None,
+    );
     assert_eq!(
         ui.selected(),
         Selection {
@@ -174,12 +299,21 @@ fn lane_button_without_modifier_selects_lane() {
 #[test]
 fn slider_after_voice_selection_targets_the_new_voice() {
     let mut ui = controller();
+    let _ = ui.handle(UiEvent::EncoderClick { pressed: true }, None);
     let _ = ui.handle(
-        UiEvent::EncoderClick { pressed: true },
+        UiEvent::Button {
+            index: 1,
+            pressed: true,
+        },
         None,
     );
-    let _ = ui.handle(UiEvent::Button { index: 1, pressed: true }, None);
-    let _ = ui.handle(UiEvent::Button { index: 1, pressed: false }, None);
+    let _ = ui.handle(
+        UiEvent::Button {
+            index: 1,
+            pressed: false,
+        },
+        None,
+    );
     assert_eq!(ui.selected().voice, VoiceId(1));
 
     let updates = ui.handle(
@@ -204,10 +338,7 @@ fn encoder_wraps_the_mode_index_in_the_ui() {
     let mut ui = controller();
     // Mode 2 of 3, incrementing wraps to 0.
     let at_last = snapshot_with_mode(2, 3);
-    let updates = ui.handle(
-        UiEvent::Encoder { increment: true },
-        Some(at_last),
-    );
+    let updates = ui.handle(UiEvent::Encoder { increment: true }, Some(at_last));
     assert!(matches!(
         updates.first(),
         Some(crate::core::Input::ModeSet {
@@ -220,13 +351,14 @@ fn encoder_wraps_the_mode_index_in_the_ui() {
 
     // Mode 0, decrementing wraps to the last index.
     let at_first = snapshot_with_mode(0, 3);
-    let updates = ui.handle(
-        UiEvent::Encoder { increment: false },
-        Some(at_first),
-    );
+    let updates = ui.handle(UiEvent::Encoder { increment: false }, Some(at_first));
     assert!(matches!(
         updates.first(),
-        Some(crate::core::Input::ModeSet { axis: crate::core::ModeAxis::Main, index: 2, .. })
+        Some(crate::core::Input::ModeSet {
+            axis: crate::core::ModeAxis::Main,
+            index: 2,
+            ..
+        })
     ));
 }
 
@@ -234,10 +366,7 @@ fn encoder_wraps_the_mode_index_in_the_ui() {
 fn encoder_does_nothing_for_consumers_without_modes() {
     let mut ui = controller();
     let no_modes = snapshot_with_mode(0, 0);
-    let updates = ui.handle(
-        UiEvent::Encoder { increment: true },
-        Some(no_modes),
-    );
+    let updates = ui.handle(UiEvent::Encoder { increment: true }, Some(no_modes));
     assert!(updates.is_empty());
 }
 
@@ -272,10 +401,7 @@ fn slider_pickup_uses_previous_physical_position() {
 #[test]
 fn alternate_slider_bank_maps_decay_and_attack_curves() {
     let mut ui = controller();
-    let _ = ui.handle(
-        UiEvent::EncoderClick { pressed: true },
-        None,
-    );
+    let _ = ui.handle(UiEvent::EncoderClick { pressed: true }, None);
     let target = snapshot([None, None, None, None, None, Some(0.5), Some(0.5), None]);
 
     let decay = ui.handle(UiEvent::Slider { index: 2, value: 0 }, Some(target));
@@ -300,10 +426,7 @@ fn alternate_slider_bank_maps_decay_and_attack_curves() {
 #[test]
 fn usb_status_publishes_without_changing_selection() {
     let mut ui = controller();
-    let updates = ui.handle(
-        UiEvent::UsbConnection { connected: true },
-        None,
-    );
+    let updates = ui.handle(UiEvent::UsbConnection { connected: true }, None);
     assert!(updates.is_empty());
     assert_eq!(ui.selected(), Selection::default());
 }
@@ -332,8 +455,20 @@ fn chorded_encoder_click_does_not_cycle_sections() {
     let mut ui = controller();
     let before = ui.selected().section;
     ui.handle(UiEvent::EncoderClick { pressed: true }, None);
-    ui.handle(UiEvent::Button { index: 0, pressed: true }, None);
-    ui.handle(UiEvent::Button { index: 0, pressed: false }, None);
+    ui.handle(
+        UiEvent::Button {
+            index: 0,
+            pressed: true,
+        },
+        None,
+    );
+    ui.handle(
+        UiEvent::Button {
+            index: 0,
+            pressed: false,
+        },
+        None,
+    );
     ui.handle(UiEvent::EncoderClick { pressed: false }, None);
     assert_eq!(ui.selected().section, before, "a chord must not cycle");
 }
@@ -344,8 +479,20 @@ fn slot_button_selects_within_current_section() {
     ui.handle(UiEvent::EncoderClick { pressed: true }, None);
     ui.handle(UiEvent::EncoderClick { pressed: false }, None);
     let section = ui.selected().section;
-    ui.handle(UiEvent::Button { index: 2, pressed: true }, None);
-    ui.handle(UiEvent::Button { index: 2, pressed: false }, None);
+    ui.handle(
+        UiEvent::Button {
+            index: 2,
+            pressed: true,
+        },
+        None,
+    );
+    ui.handle(
+        UiEvent::Button {
+            index: 2,
+            pressed: false,
+        },
+        None,
+    );
     assert_eq!(ui.selected().lane, 2);
     assert_eq!(ui.selected().section, section);
 }
@@ -387,7 +534,52 @@ fn slider_move_while_held_does_not_cycle_section_on_release() {
     ui.handle(UiEvent::EncoderClick { pressed: true }, None);
     // Move a slider while the modifier is held (alternate bank).
     let snap = snapshot([None; 8]);
-    ui.handle(UiEvent::Slider { index: 0, value: u16::MAX }, Some(snap));
+    ui.handle(
+        UiEvent::Slider {
+            index: 0,
+            value: u16::MAX,
+        },
+        Some(snap),
+    );
     ui.handle(UiEvent::EncoderClick { pressed: false }, None);
     assert_eq!(ui.selected().section, Section::Modulation);
+}
+
+#[test]
+fn snapshot_maps_main_mode_four_to_passthrough() {
+    let mut snap = snapshot_with_mode(4, 5);
+    snap.kind = crate::core::Kind::ModLane { lane: 0 };
+    // Snapshot mapping lives behind `Controller::handle`, so exercise it via
+    // the public model path the controller uses.
+    let model = crate::ui::snapshot::model_for_tests(&snap).unwrap();
+    let crate::ui::UiModel::ModTrigger(mod_trigger) = model else {
+        panic!("expected a modulation lane model");
+    };
+    assert_eq!(mod_trigger.name, "Passthrough");
+    assert_eq!(mod_trigger.shape, crate::ui::ShapeUi::Passthrough);
+}
+
+#[test]
+fn snapshot_maps_main_mode_three_to_lfo() {
+    let mut snap = snapshot_with_mode(3, 5);
+    snap.kind = crate::core::Kind::ModLane { lane: 0 };
+    let model = crate::ui::snapshot::model_for_tests(&snap).unwrap();
+    let crate::ui::UiModel::ModTrigger(mod_trigger) = model else {
+        panic!("expected a modulation lane model");
+    };
+    assert_eq!(mod_trigger.name, "LFO");
+    assert!(matches!(mod_trigger.shape, crate::ui::ShapeUi::Lfo(_)));
+}
+
+#[test]
+fn playhead_maps_lfo_phase_onto_the_plot() {
+    let model = crate::ui::UiModel::ModTrigger(crate::ui::ModTriggerUi {
+        name: "LFO",
+        trigger: crate::core::Trigger::FREE_LOOP,
+        shape: crate::ui::ShapeUi::Lfo(crate::core::LfoParams::INITIAL),
+    });
+    let head = crate::ui::snapshot::playhead(&model, crate::core::Activity::Lfo { phase: 0.25 })
+        .expect("LFO has a playhead");
+    assert!((head.x - 0.25).abs() < f32::EPSILON);
+    assert!((0.0..=1.0).contains(&head.y));
 }

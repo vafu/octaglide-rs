@@ -1,9 +1,10 @@
-//! Octave: a voicing consumer that transposes notes.
+//! Octave: a voicing mutator that transposes notes.
 
 use crate::core::{
-    Consumer, Controllable, Input, NoteKind, NoteRole, NoteTransition, OutputEvents, Routing,
-    Switchable, Timed, VoiceId, VoiceOutput,
+    Controllable, Input, NoteTransition, Observable, OutputEvents, Switchable, Timed,
 };
+
+use super::Mutator;
 
 /// Shift in semitones, normalized across the full ±48 range.
 const SHIFT_SPAN: f32 = 84.0;
@@ -33,13 +34,12 @@ impl OctaveControl {
 
 #[derive(Debug)]
 pub struct Octave {
-    voice: VoiceId,
     shift: i8,
 }
 
 impl Octave {
-    pub fn new(voice: VoiceId) -> Self {
-        Self { voice, shift: 0 }
+    pub fn new() -> Self {
+        Self { shift: 0 }
     }
 
     fn shifted_note(&self, note: u8) -> u8 {
@@ -61,32 +61,34 @@ impl Octave {
     }
 }
 
-impl Consumer for Octave {
-    fn consume(&mut self, input: &Input, out: &mut OutputEvents) -> Routing {
-        match *input {
-            Input::Note(NoteTransition { kind, note, velocity, .. }) => {
-                let note = self.shifted_note(note);
-                let output = match kind {
-                    NoteKind::Press => VoiceOutput::NoteOn { voice: self.voice, note, velocity },
-                    NoteKind::Release => VoiceOutput::NoteOff { voice: self.voice, note, velocity },
-                };
-                out.push(output).ok();
-                Routing::Consumed
-            }
-            Input::ControlUpdate { control, value, .. } => {
-                if OctaveControl::for_slot(control).is_some() {
-                    self.set_control(control, value);
-                    Routing::Consumed
-                } else {
-                    Routing::Forward
+impl Mutator for Octave {
+    const ACCEPTS_NOTES: bool = true;
+
+    fn mutate(&mut self, input: &mut Input, _out: &mut OutputEvents) {
+        match input {
+            Input::Note(NoteTransition {
+                note,
+                previous_top,
+                new_top,
+                ..
+            }) => {
+                // Shift the whole transition so later voicing mutators see a
+                // consistent note stack.
+                *note = self.shifted_note(*note);
+                if let Some(top) = previous_top {
+                    *top = self.shifted_note(*top);
+                }
+                if let Some(top) = new_top {
+                    *top = self.shifted_note(*top);
                 }
             }
-            _ => Routing::Forward,
+            Input::ControlUpdate { control, value, .. } => {
+                if OctaveControl::for_slot(*control).is_some() {
+                    self.set_control(*control, *value);
+                }
+            }
+            _ => {}
         }
-    }
-
-    fn note_role(&self) -> NoteRole {
-        NoteRole::Full
     }
 }
 
@@ -103,5 +105,7 @@ impl Controllable for Octave {
 }
 
 impl Timed for Octave {}
+
+impl Observable for Octave {}
 
 impl Switchable for Octave {}

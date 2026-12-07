@@ -1,9 +1,11 @@
 //! Glide: a voicing consumer that slides between notes with pitch bend.
 
 use crate::core::{
-    Consumer, Controllable, Input, NoteKind, NoteRole, NoteTransition, OutputEvents, Routing,
-    Switchable, Timed, VoiceId, VoiceOutput,
+    Controllable, Input, NoteKind, NoteTransition, Observable, OutputEvents, Switchable, Timed,
+    VoiceId, VoiceOutput,
 };
+
+use super::Mutator;
 
 pub mod params;
 pub use self::params::GlideParams;
@@ -210,35 +212,31 @@ impl Glider {
     }
 }
 
-impl Consumer for Glider {
-    fn consume(&mut self, input: &Input, out: &mut OutputEvents) -> Routing {
-        match *input {
-            Input::Note(transition @ NoteTransition { kind: NoteKind::Press, velocity, .. })
-                if velocity > 0 =>
-            {
-                self.handle_note_on(&transition);
-                Routing::Forward
-            }
-            Input::Note(transition @ NoteTransition { kind: NoteKind::Release, .. }) => {
-                for msg in self.handle_note_off(&transition) {
-                    out.push(msg).ok();
-                }
-                Routing::Forward
-            }
-            Input::ControlUpdate { control, value, .. } => {
-                if GlideControl::for_slot(control).is_some() {
-                    self.set_control(control, value);
-                    Routing::Consumed
-                } else {
-                    Routing::Forward
-                }
-            }
-            _ => Routing::Forward,
-        }
-    }
+impl Mutator for Glider {
+    const ACCEPTS_NOTES: bool = true;
 
-    fn note_role(&self) -> NoteRole {
-        NoteRole::Full
+    fn mutate(&mut self, input: &mut Input, out: &mut OutputEvents) {
+        match input {
+            Input::Note(transition) => match transition.kind {
+                NoteKind::Press if transition.velocity > 0 => {
+                    let pressed = *transition;
+                    self.handle_note_on(&pressed);
+                }
+                NoteKind::Release => {
+                    let released = *transition;
+                    for msg in self.handle_note_off(&released) {
+                        out.push(msg).ok();
+                    }
+                }
+                NoteKind::Press => {}
+            },
+            Input::ControlUpdate { control, value, .. } => {
+                if GlideControl::for_slot(*control).is_some() {
+                    self.set_control(*control, *value);
+                }
+            }
+            _ => {}
+        }
     }
 }
 
@@ -255,6 +253,8 @@ impl Controllable for Glider {
 }
 
 impl Switchable for Glider {}
+
+impl Observable for Glider {}
 
 impl Timed for Glider {
     fn advance(&mut self, delta_ms: u32) -> Option<OutputEvents> {

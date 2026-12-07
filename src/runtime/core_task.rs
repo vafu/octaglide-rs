@@ -4,7 +4,7 @@ use futures::future::Either;
 
 use crate::{
     app_event::{AppEvent, AppReceiver},
-    core::{Clock, Core},
+    core::{Clock, Core, Routed},
     midi::MidiController,
     output::{OutputMessage, OutputSender},
     ui::{Controller, UiWriter},
@@ -13,7 +13,95 @@ use crate::{
 /// Milliseconds between animation ticks.
 pub const TICK_MS: u32 = 5;
 
-/// Handles one application event against Core and the UI controller.
+/// Redraw the animated display at most once every this many ticks.
+const ANIMATION_DIVISOR: u8 = 8;
+
+/// Core's event loop: dispatch one input, then publish UI status.
+///
+/// Publishing lives here, not in Core. Core answers `status(voice, slot)` for
+/// whatever address it is given; this loop resolves the UI's own selection
+/// into that query. Every event and every tick is followed by a publish, so a
+/// MIDI edit or an animation step can never leave the display stale.
+pub struct CoreLoop<'a> {
+    core: &'a mut Core,
+    ui: &'a mut Controller,
+    midi: &'a MidiController,
+    output: &'a mut OutputSender,
+    animation_ticks: u8,
+}
+
+impl<'a> CoreLoop<'a> {
+    pub fn new(
+        core: &'a mut Core,
+        ui: &'a mut Controller,
+        midi: &'a MidiController,
+        output: &'a mut OutputSender,
+    ) -> Self {
+        Self {
+            core,
+            ui,
+            midi,
+            output,
+            animation_ticks: 0,
+        }
+    }
+
+    /// Publishes the current status for the UI's selection.
+    pub fn publish(&mut self) {
+        let selected = self.ui.selected();
+        let status = self.core.status(selected.voice, selected.slot());
+        self.ui.publish(status);
+    }
+
+    /// Handles one application event, then republishes status.
+    pub async fn event(&mut self, event: AppEvent) {
+        match event {
+            AppEvent::Midi(msg) => {
+                if let Some(inputs) = self.midi.translate(&msg) {
+                    for input in inputs {
+                        let routed = self.core.process(input).await;
+                        // Only an unclaimed CC passes through raw; notes and
+                        // addressed edits ignore the routed flag.
+                        if routed == Routed::Unhandled
+                            && matches!(input, crate::core::Input::Control { .. })
+                        {
+                            self.output.send(OutputMessage::Raw(msg.clone())).await.ok();
+                        }
+                    }
+                } else {
+                    // Unhandled message (clock, sysex, LSB CC, ...): forward raw.
+                    self.output.send(OutputMessage::Raw(msg)).await.ok();
+                }
+            }
+            AppEvent::Ui(event) => {
+                let selected = self.ui.selected();
+                let snapshot = self.core.snapshot(selected.voice, selected.slot());
+                let updates = self.ui.handle(event, snapshot);
+                for input in updates {
+                    self.core.process(input).await;
+                }
+            }
+        }
+        self.publish();
+    }
+
+    /// Advances timed consumers by one tick.
+    ///
+    /// Status is published only on the animation slot: it is the expensive
+    /// part (selected activity plus every lane level), and the panel cannot
+    /// consume more than ~25 fps anyway.
+    pub async fn tick(&mut self, delta_ms: u32) {
+        self.core.advance(delta_ms).await;
+        self.animation_ticks = self.animation_ticks.wrapping_add(1);
+        if self.animation_ticks >= ANIMATION_DIVISOR {
+            self.animation_ticks = 0;
+            self.publish();
+        }
+    }
+}
+
+/// Handles one event and republishes, for callers that own their own Core.
+#[cfg(any(feature = "host", test))]
 pub async fn handle_event(
     core: &mut Core,
     ui: &mut Controller,
@@ -21,29 +109,10 @@ pub async fn handle_event(
     output: &mut OutputSender,
     event: AppEvent,
 ) {
-    match event {
-        AppEvent::Midi(msg) => {
-            if let Some(inputs) = midi.translate(&msg) {
-                for input in inputs {
-                    core.process(input).await;
-                }
-            } else {
-                output.send(OutputMessage::Raw(msg)).await.ok();
-            }
-        }
-        AppEvent::Ui(event) => {
-            let selected = ui.selected();
-            let snapshot = core.snapshot(selected.voice, selected.slot());
-            let updates = ui.handle(event, snapshot);
-            for input in updates {
-                core.process(input).await;
-            }
-            ui.publish(core.snapshot(ui.selected().voice, ui.selected().slot()));
-        }
-    }
+    CoreLoop::new(core, ui, midi, output).event(event).await;
 }
 
-/// Owns Core and the UI selection for the lifetime of the runtime.
+/// Runs Core's event loop for the lifetime of the runtime.
 pub async fn run_core<C: Clock>(
     core: &mut Core,
     mut receiver: AppReceiver,
@@ -51,8 +120,9 @@ pub async fn run_core<C: Clock>(
     ui_writer: UiWriter,
 ) -> ! {
     let mut ui = Controller::new(ui_writer);
-    ui.publish(core.snapshot(ui.selected().voice, ui.selected().slot()));
     let midi = MidiController::new();
+    let mut loop_state = CoreLoop::new(core, &mut ui, &midi, &mut output);
+    loop_state.publish();
     let mut last_tick = C::now_ms();
 
     loop {
@@ -62,14 +132,14 @@ pub async fn run_core<C: Clock>(
         match futures::future::select(receive, delay).await {
             Either::Left((event, _)) => {
                 if let Ok(event) = event {
-                    handle_event(core, &mut ui, &midi, &mut output, event).await;
+                    loop_state.event(event).await;
                 }
             }
             Either::Right((_, _)) => {
                 let now = C::now_ms();
                 let delta = now.wrapping_sub(last_tick);
                 last_tick = now;
-                core.advance(delta).await;
+                loop_state.tick(delta).await;
             }
         }
     }

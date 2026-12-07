@@ -33,7 +33,6 @@ impl EnvelopeMode {
             _ => Self::Ad,
         }
     }
-
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

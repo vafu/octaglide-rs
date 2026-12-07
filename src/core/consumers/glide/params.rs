@@ -43,5 +43,4 @@ impl GlideMode {
             _ => Self::Disabled,
         }
     }
-
 }

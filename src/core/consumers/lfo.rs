@@ -4,7 +4,7 @@
 //! + offset, 0, 1)`. Depth scales amplitude up to ±0.5, and the function
 //! offset shifts the whole wave vertically (rectified by the clamp).
 
-use crate::core::{Controllable, Modulation};
+use crate::core::{Activity, Controllable, Modulation, Observable};
 
 /// Parameter slots. Slots 2 and 6 are reserved (no-op) for now.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -19,14 +19,14 @@ pub enum LfoControl {
 
 impl LfoControl {
     const MAP: [Option<LfoControl>; crate::core::CONTROL_SLOTS] = [
-        Some(LfoControl::Speed),   // 0
-        Some(LfoControl::Shape),   // 1
-        None,                      // 2 (reserved)
-        Some(LfoControl::Depth),   // 3
+        Some(LfoControl::Speed),     // 0
+        Some(LfoControl::Shape),     // 1
+        None,                        // 2 (reserved)
+        Some(LfoControl::Depth),     // 3
         Some(LfoControl::SpeedMult), // 4
-        Some(LfoControl::Phase),   // 5
-        None,                      // 6 (reserved)
-        Some(LfoControl::Offset),  // 7
+        Some(LfoControl::Phase),     // 5
+        None,                        // 6 (reserved)
+        Some(LfoControl::Offset),    // 7
     ];
 
     fn for_slot(slot: u8) -> Option<Self> {
@@ -159,6 +159,11 @@ impl Lfo {
         }
     }
 
+    /// Current output level for the live phase, `0.0..=1.0`.
+    pub fn level(&self) -> f32 {
+        self.params.level(self.phase)
+    }
+
     fn set(&mut self, control: LfoControl, value: f32) {
         let value = u8_from_normalized(value);
         match control {
@@ -182,7 +187,14 @@ impl Lfo {
         };
         normalized_from_u8(value)
     }
+}
 
+impl Observable for Lfo {
+    fn activity(&self) -> Activity {
+        Activity::Lfo {
+            phase: self.phase - libm::floorf(self.phase),
+        }
+    }
 }
 
 impl Default for Lfo {
@@ -205,11 +217,17 @@ impl Controllable for Lfo {
 
 impl Modulation for Lfo {
     fn start(&mut self) {
-        self.phase = self.params.phase_offset();
+        // The engine always runs 0..1 per cycle. The Phase control is a wave
+        // offset applied inside `level`, not a head start on the engine.
+        self.phase = 0.0;
     }
 
     fn gate(&mut self, _open: bool) {
         // The LFO ignores the gate; it free-runs once started.
+    }
+
+    fn apply_input(&mut self, value: f32) {
+        self.set(LfoControl::Depth, value);
     }
 
     fn set_looping(&mut self, looping: bool) {
@@ -264,7 +282,10 @@ mod tests {
         let mut params = LfoParams::INITIAL;
         params.offset = 64;
         params.depth = 0;
-        assert!((params.level(0.25) - 0.5).abs() < 1e-3, "zero depth is flat");
+        assert!(
+            (params.level(0.25) - 0.5).abs() < 1e-3,
+            "zero depth is flat"
+        );
         params.depth = 127;
         assert!(params.level(0.25) > 0.95, "full depth reaches the rail");
     }
@@ -291,7 +312,10 @@ mod tests {
                 min = min.min(v);
                 max = max.max(v);
             }
-            assert!(min >= -1.0 - 1e-3 && max <= 1.0 + 1e-3, "shape {shape} in range");
+            assert!(
+                min >= -1.0 - 1e-3 && max <= 1.0 + 1e-3,
+                "shape {shape} in range"
+            );
             assert!(max - min > 1.5, "shape {shape} spans the range");
         }
     }
@@ -304,6 +328,20 @@ mod tests {
         params.speed_mult = 127;
         let fast = params.rate_hz();
         assert!((fast / slow - 32.0).abs() < 0.5, "max multiplier is 32x");
+    }
+
+    #[test]
+    fn one_shot_starts_at_cycle_zero_regardless_of_phase_offset() {
+        let mut lfo = Lfo::new();
+        lfo.params.phase = 127; // Phase control at maximum.
+        lfo.set_looping(false);
+        lfo.start();
+        assert_eq!(lfo.phase, 0.0, "phase offset must not advance the engine");
+        assert_eq!(lfo.level(), lfo.params.level(0.0));
+        assert!(
+            lfo.advance(100).is_some(),
+            "one-shot must run a full cycle, not end at the offset"
+        );
     }
 }
 

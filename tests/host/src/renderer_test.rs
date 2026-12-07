@@ -5,9 +5,7 @@ use embedded_graphics::{
     pixelcolor::BinaryColor,
 };
 
-use crate::ui::{
-    DisplaySnapshot, ModTriggerUi, ShapeUi, UiModel, draw_snapshot,
-};
+use crate::ui::{DisplaySnapshot, ModTriggerUi, Playhead, ShapeUi, UiModel, draw_snapshot};
 
 struct TestDisplay {
     pixels: [bool; 128 * 64],
@@ -59,6 +57,8 @@ fn passthrough_snapshot() -> DisplaySnapshot {
         lane: 2,
         usb_connected: true,
         model: None,
+        playhead: None,
+        lanes: [None; crate::core::LANE_COUNT],
     }
 }
 
@@ -73,14 +73,25 @@ fn envelope_snapshot() -> DisplaySnapshot {
             name: "Envelope",
             trigger: crate::core::Trigger::NOTE_ONCE,
             shape: ShapeUi::Envelope(crate::core::EnvelopeParams {
-                attack: crate::core::EnvelopeStageParams { duration: 20, curve: 64 },
-                decay: crate::core::EnvelopeStageParams { duration: 30, curve: 64 },
+                attack: crate::core::EnvelopeStageParams {
+                    duration: 20,
+                    curve: 64,
+                },
+                decay: crate::core::EnvelopeStageParams {
+                    duration: 30,
+                    curve: 64,
+                },
                 sustain: 90,
-                release: crate::core::EnvelopeStageParams { duration: 40, curve: 64 },
+                release: crate::core::EnvelopeStageParams {
+                    duration: 40,
+                    curve: 64,
+                },
                 mode: crate::core::EnvelopeMode::Adsr,
                 trigger: crate::core::Trigger::NOTE_ONCE,
             }),
         })),
+        playhead: None,
+        lanes: [None; crate::core::LANE_COUNT],
     }
 }
 
@@ -110,6 +121,8 @@ fn lfo_snapshot() -> DisplaySnapshot {
             trigger: crate::core::Trigger::FREE_LOOP,
             shape: ShapeUi::Lfo(crate::core::LfoParams::INITIAL),
         })),
+        playhead: None,
+        lanes: [None; crate::core::LANE_COUNT],
     }
 }
 
@@ -118,6 +131,23 @@ fn lfo_snapshot_draws_wave_and_guides() {
     let mut display = TestDisplay::new();
     draw_snapshot(&mut display, &lfo_snapshot()).unwrap();
     assert!(display.lit_pixels() > 0);
+}
+
+#[test]
+fn playhead_and_lane_levels_add_pixels() {
+    let mut base = TestDisplay::new();
+    draw_snapshot(&mut base, &lfo_snapshot()).unwrap();
+
+    let mut animated = lfo_snapshot();
+    animated.playhead = Some(Playhead { x: 0.5, y: 0.5 });
+    animated.lanes = [Some(0.0), Some(0.5), Some(1.0), None];
+    let mut display = TestDisplay::new();
+    draw_snapshot(&mut display, &animated).unwrap();
+
+    assert!(
+        display.lit_pixels() > base.lit_pixels(),
+        "playhead and lane bars must draw on top of the static plot"
+    );
 }
 
 #[test]

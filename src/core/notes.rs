@@ -17,7 +17,10 @@ pub struct HeldNotes {
 
 impl HeldNotes {
     pub const fn new() -> Self {
-        Self { notes: Vec::new(), bits: [0; 4] }
+        Self {
+            notes: Vec::new(),
+            bits: [0; 4],
+        }
     }
 
     pub fn press(&mut self, note: u8) -> PressResult {

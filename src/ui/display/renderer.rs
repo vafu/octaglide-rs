@@ -4,7 +4,7 @@ use embedded_graphics::{
     mono_font::{MonoTextStyle, ascii::FONT_5X8},
     pixelcolor::BinaryColor,
     prelude::*,
-    primitives::{Line, PrimitiveStyle},
+    primitives::{Line, PrimitiveStyle, Rectangle},
     text::{Alignment, Baseline, Text, TextStyleBuilder},
 };
 
@@ -60,6 +60,7 @@ where
             crate::core::EnvelopeMode::Adsr => "ADSR",
         },
         ShapeUi::Lfo(_) => "LFO",
+        ShapeUi::Passthrough => "THRU",
     };
     draw_heading(display, snapshot, text_style)?;
     Text::with_text_style(
@@ -93,12 +94,16 @@ where
     const TOP: i32 = 9;
     const BOT: i32 = 54;
     const H: i32 = BOT - TOP;
+    // Lane meters share the free header space beside the USB indicator.
+    const LANE_METER_BASELINE: i32 = 8;
 
     let to_y = |lv: f32| BOT - (lv.clamp(0.0, 1.0) * H as f32) as i32;
 
     let level = |x: u32| match &current.shape {
         ShapeUi::Envelope(envelope) => envelope_plot_level(envelope, x),
         ShapeUi::Lfo(lfo) => lfo_plot_level(lfo, x),
+        // Passthrough has no shape; a flat midline marks the inert plot.
+        ShapeUi::Passthrough => 0.5,
     };
 
     let mut prev_y = to_y(level(0));
@@ -117,11 +122,51 @@ where
         draw_dotted_h(display, to_y(0.5), dotted)?;
     }
 
+    // Live playhead: a dot riding on the shape at the current phase/progress.
+    if let Some(head) = snapshot.playhead {
+        let x = (head.x.clamp(0.0, 1.0) * 127.0) as i32;
+        let y = to_y(head.y.clamp(0.0, 1.0));
+        Rectangle::new(
+            Point::new((x - 1).max(0), (y - 1).max(TOP)),
+            Size::new(3, 3),
+        )
+        .into_styled(PrimitiveStyle::with_fill(BinaryColor::On))
+        .draw(display)?;
+    }
+
+    draw_lane_levels(display, &snapshot.lanes, LANE_METER_BASELINE)?;
+
+    Ok(())
+}
+
+/// Draws one small bar per modulation lane in the top-left header.
+fn draw_lane_levels<D>(display: &mut D, lanes: &[Option<f32>], bottom: i32) -> Result<(), D::Error>
+where
+    D: DrawTarget<Color = BinaryColor>,
+{
+    let style = PrimitiveStyle::with_stroke(BinaryColor::On, 1);
+    for (index, level) in lanes.iter().enumerate() {
+        let Some(level) = level else {
+            continue;
+        };
+        let height = (level.clamp(0.0, 1.0) * 8.0) as i32;
+        if height == 0 {
+            continue;
+        }
+        let x = 8 + index as i32 * 6;
+        Line::new(Point::new(x, bottom), Point::new(x, bottom - height))
+            .into_styled(style)
+            .draw(display)?;
+    }
     Ok(())
 }
 
 /// Draws a horizontally dotted line at `y` across the plot area.
-fn draw_dotted_h<D>(display: &mut D, y: i32, style: PrimitiveStyle<BinaryColor>) -> Result<(), D::Error>
+fn draw_dotted_h<D>(
+    display: &mut D,
+    y: i32,
+    style: PrimitiveStyle<BinaryColor>,
+) -> Result<(), D::Error>
 where
     D: DrawTarget<Color = BinaryColor>,
 {

@@ -1,6 +1,6 @@
 use super::{
-    Consumer, ConsumerKind, Controllable, Input, Modulation, NoteKind, NoteTransition, Timed,
-    Trigger, VoiceId, VoiceOutput, Switchable,
+    Controllable, Input, Modulation, Mutator, NoteKind, NoteTransition, Observable, Switchable,
+    Timed, Trigger, VoiceId, VoiceOutput,
 };
 use crate::{
     core::consumers::envelope::calc,
@@ -19,7 +19,10 @@ fn channel<T, const N: usize>() -> (Sender<'static, T, N>, Receiver<'static, T, 
     Box::leak(Box::new(Queue::<T, N>::new())).split()
 }
 
-fn voice_outputs() -> (Sender<'static, OutputMessage, 32>, Receiver<'static, OutputMessage, 32>) {
+fn voice_outputs() -> (
+    Sender<'static, OutputMessage, 32>,
+    Receiver<'static, OutputMessage, 32>,
+) {
     channel()
 }
 
@@ -69,18 +72,17 @@ fn envelope_variant_is_chosen_at_construction() {
 
 #[test]
 fn octave_transforms_note_events_without_midi_channels() {
-    let mut octave = Octave::new(VoiceId(0));
+    let mut octave = Octave::new();
     octave.set_control(0, 1.0);
+    let mut input = press(VoiceId(0), 60);
     let mut out = super::OutputEvents::new();
-    octave.consume(&press(VoiceId(0), 60), &mut out);
-    assert_eq!(
-        out[0],
-        VoiceOutput::NoteOn {
-            voice: VoiceId(0),
-            note: 96,
-            velocity: 100
-        }
-    );
+    octave.mutate(&mut input, &mut out);
+    // Octave rewrites in place; the runner emits the note.
+    let Input::Note(transition) = input else {
+        panic!("expected a note");
+    };
+    assert_eq!(transition.note, 96);
+    assert!(out.is_empty(), "mutators do not emit the forwarded note");
 }
 
 #[test]
@@ -96,18 +98,14 @@ fn snapshot_rejects_unknown_voice_and_slot() {
 fn addressed_control_reaches_only_its_slot() {
     let (output, _receiver) = voice_outputs();
     let mut core = super::Core::new(output);
-    let before = core
-        .snapshot(VoiceId(0), super::Slot(11))
-        .unwrap();
+    let before = core.snapshot(VoiceId(0), super::Slot(11)).unwrap();
     block_on(core.process(Input::ControlUpdate {
         voice: VoiceId(0),
         slot: super::Slot(4),
         control: 0,
         value: 1.0,
     }));
-    let after = core
-        .snapshot(VoiceId(0), super::Slot(11))
-        .unwrap();
+    let after = core.snapshot(VoiceId(0), super::Slot(11)).unwrap();
     assert_eq!(before, after, "a Voicing control must not touch Modulation");
 }
 
@@ -115,10 +113,8 @@ fn addressed_control_reaches_only_its_slot() {
 fn note_broadcast_reaches_every_slot_that_wants_notes() {
     let (output, _receiver) = voice_outputs();
     let mut core = super::Core::new(output);
-    let envelope = core
-        .snapshot(VoiceId(0), super::Slot(10))
-        .unwrap();
-    assert_eq!(envelope.kind, ConsumerKind::ModTrigger);
+    let envelope = core.snapshot(VoiceId(0), super::Slot(10)).unwrap();
+    assert_eq!(envelope.kind, super::Kind::ModLane { lane: 2 });
     // Octave emits a transposed note, proving voicing ran.
     block_on(core.process(press(VoiceId(0), 60)));
     block_on(core.advance(5));
@@ -155,7 +151,10 @@ fn envelope_hold_freezes_until_release() {
             last_release = value;
         }
     }
-    assert!(last_release <= 0.01, "release should end at zero, got {last_release}");
+    assert!(
+        last_release <= 0.01,
+        "release should end at zero, got {last_release}"
+    );
 }
 
 #[test]
@@ -176,7 +175,10 @@ fn short_stage_completes_without_rounding_up() {
             peak = peak.max(value);
         }
     }
-    assert!(peak >= 0.95, "attack reached only {peak} after {ticks} ticks");
+    assert!(
+        peak >= 0.95,
+        "attack reached only {peak} after {ticks} ticks"
+    );
 }
 
 #[test]
@@ -233,26 +235,29 @@ fn releasing_the_last_note_zeroes_the_pitch_bend() {
     let mut out = super::OutputEvents::new();
 
     // Press 60, then 67 while held: the second press starts a slide.
-    glider.consume(&press(VoiceId(0), 60), &mut out);
+    let mut first = press(VoiceId(0), 60);
+    glider.mutate(&mut first, &mut out);
     let mut glide_press = press(VoiceId(0), 67);
     if let Input::Note(transition) = &mut glide_press {
         transition.previous_top = Some(60);
     }
-    glider.consume(&glide_press, &mut out);
+    glider.mutate(&mut glide_press, &mut out);
     glider.advance(50);
 
     // Releasing 67 with nothing else held must return the bend to center.
     let mut out = super::OutputEvents::new();
-    glider.consume(&release(VoiceId(0), 67, None), &mut out);
+    let mut released = release(VoiceId(0), 67, None);
+    glider.mutate(&mut released, &mut out);
     assert!(
-        out.iter().any(|msg| matches!(msg, VoiceOutput::PitchBend { amount, .. } if *amount == 0.0)),
+        out.iter()
+            .any(|msg| matches!(msg, VoiceOutput::PitchBend { amount, .. } if *amount == 0.0)),
         "expected a zero pitch bend, got {out:?}"
     );
 }
 
 #[test]
 fn control_map_round_trips_every_declared_slot() {
-    let mut octave = super::consumers::Octave::new(VoiceId(0));
+    let mut octave = super::consumers::Octave::new();
     // Slot 0 is declared (Shift); slot 1 is padding.
     assert!(octave.control_slot_value(0).is_some());
     assert!(octave.control_slot_value(1).is_none());
@@ -272,7 +277,10 @@ fn control_map_round_trips_every_declared_slot() {
             "envelope declares slots 0..=6"
         );
     }
-    assert!(lane.control_slot_value(7).is_none(), "envelope leaves slot 7 free");
+    assert!(
+        lane.control_slot_value(7).is_none(),
+        "envelope leaves slot 7 free"
+    );
 }
 
 #[test]
@@ -297,8 +305,14 @@ fn every_declared_control_round_trips() {
             "LFO slot {slot} round-tripped to {read}"
         );
     }
-    assert!(lane.control_slot_value(2).is_none(), "LFO slot 2 is reserved");
-    assert!(lane.control_slot_value(6).is_none(), "LFO slot 6 is reserved");
+    assert!(
+        lane.control_slot_value(2).is_none(),
+        "LFO slot 2 is reserved"
+    );
+    assert!(
+        lane.control_slot_value(6).is_none(),
+        "LFO slot 6 is reserved"
+    );
 
     let mut glider = super::consumers::Glider::new(VoiceId(0));
     for slot in 0..4 {
@@ -312,9 +326,18 @@ fn every_declared_control_round_trips() {
 fn trigger_fields_agree_with_helpers() {
     for trigger in [Trigger::NOTE_ONCE, Trigger::NOTE_LOOP, Trigger::FREE_LOOP] {
         let (note_trigger, looping) = match trigger {
-            Trigger::NoteOnce { note_trigger, looping }
-            | Trigger::NoteLoop { note_trigger, looping }
-            | Trigger::FreeLoop { note_trigger, looping } => (note_trigger, looping),
+            Trigger::NoteOnce {
+                note_trigger,
+                looping,
+            }
+            | Trigger::NoteLoop {
+                note_trigger,
+                looping,
+            }
+            | Trigger::FreeLoop {
+                note_trigger,
+                looping,
+            } => (note_trigger, looping),
         };
         assert_eq!(trigger.note_triggered(), note_trigger);
         assert_eq!(trigger.loops(), looping);
@@ -332,7 +355,7 @@ fn lfo_mode_free_runs_bipolar_around_mid() {
     // note, so switch to a free-running trigger to start it.
     lane.set_mode(super::ModeAxis::Main, 3);
     lane.set_mode(super::ModeAxis::Secondary, Trigger::FREE_LOOP.index());
-    assert_eq!(lane.mode_count(super::ModeAxis::Main), 4);
+    assert_eq!(lane.mode_count(super::ModeAxis::Main), 5);
     assert_eq!(lane.mode_index(super::ModeAxis::Main), 3);
 
     // Full depth, mid offset: output must cross the middle in both directions.
@@ -347,7 +370,10 @@ fn lfo_mode_free_runs_bipolar_around_mid() {
             }
         }
     }
-    assert!(max > 0.9 && min < 0.1, "LFO swings across the middle: {min}..{max}");
+    assert!(
+        max > 0.9 && min < 0.1,
+        "LFO swings across the middle: {min}..{max}"
+    );
 }
 
 #[test]
@@ -359,23 +385,422 @@ fn shape_switch_preserves_trigger() {
     lane.set_mode(super::ModeAxis::Main, 3); // LFO, free-running
     assert!(lane.advance(5).is_some());
     lane.set_mode(super::ModeAxis::Main, 0); // AD envelope, still free-running
-    assert!(lane.advance(5).is_some(), "free-running trigger persists across shapes");
+    assert!(
+        lane.advance(5).is_some(),
+        "free-running trigger persists across shapes"
+    );
 }
 
 #[test]
 fn note_triggered_lfo_waits_for_a_note() {
     let mut lane = ModLaneConsumer::envelope(VoiceId(0), 0);
     lane.set_mode(super::ModeAxis::Main, 3); // LFO, default NOTE_ONCE
-    assert!(lane.advance(5).is_none(), "note-triggered LFO idles until a note");
+    assert!(
+        lane.advance(5).is_none(),
+        "note-triggered LFO idles until a note"
+    );
 }
 
 #[test]
 fn secondary_axis_selects_trigger() {
     let mut lane = ModLaneConsumer::envelope(VoiceId(0), 0);
     assert_eq!(lane.mode_count(super::ModeAxis::Secondary), Trigger::COUNT);
-    assert_eq!(lane.mode_index(super::ModeAxis::Secondary), Trigger::NOTE_ONCE.index());
+    assert_eq!(
+        lane.mode_index(super::ModeAxis::Secondary),
+        Trigger::NOTE_ONCE.index()
+    );
     lane.set_mode(super::ModeAxis::Secondary, Trigger::FREE_LOOP.index());
-    assert_eq!(lane.mode_index(super::ModeAxis::Secondary), Trigger::FREE_LOOP.index());
+    assert_eq!(
+        lane.mode_index(super::ModeAxis::Secondary),
+        Trigger::FREE_LOOP.index()
+    );
     // FreeLoop starts immediately.
     assert!(lane.advance(5).is_some());
+}
+
+// --- Routing table, note chain, and lane CC recall -----------------------
+
+fn control(voice: VoiceId, cc: u8, value: f32) -> Input {
+    Input::Control { voice, cc, value }
+}
+
+fn mode(voice: VoiceId, slot: u8, index: u8) -> Input {
+    Input::ModeSet {
+        voice,
+        slot: super::Slot(slot),
+        axis: super::ModeAxis::Main,
+        index,
+    }
+}
+
+#[test]
+fn routes_list_note_slots_in_order_and_lane_ccs() {
+    assert_eq!(
+        &super::ROUTES.note[..super::ROUTES.note_len as usize],
+        &[4, 5, 8, 9, 10, 11]
+    );
+    for cc in 1u8..=4 {
+        assert_eq!(
+            super::ROUTES.cc_slot(cc),
+            Some(7 + cc),
+            "CC {cc} maps to slot {}",
+            7 + cc
+        );
+    }
+    assert_eq!(super::ROUTES.cc_slot(5), None, "CC 5 is unowned");
+    assert_eq!(super::ROUTES.cc_slot(64), None, "CC 64 is unowned");
+}
+
+#[test]
+fn octave_rewrites_the_whole_transition_for_later_stages() {
+    let mut lane = ModLaneConsumer::envelope(VoiceId(0), 0);
+    let mut input = Input::Note(NoteTransition {
+        voice: VoiceId(0),
+        kind: NoteKind::Release,
+        note: 60,
+        velocity: 0,
+        previous_top: None,
+        was_top: true,
+        new_top: Some(55),
+        any_held: true,
+    });
+    // Octave shifted by +36 (full range), then the lane observes it. `new_top` must move
+    // with `note` or the two disagree.
+    let mut octave = Octave::new();
+    octave.set_control(0, 1.0);
+    let mut out = super::OutputEvents::new();
+    octave.mutate(&mut input, &mut out);
+    lane.mutate(&mut input, &mut out);
+    let Input::Note(transition) = input else {
+        panic!("expected a note");
+    };
+    assert_eq!(transition.note, 96);
+    assert_eq!(transition.new_top, Some(91));
+}
+
+#[test]
+fn lane_cc_drives_lfo_depth_and_is_consumed() {
+    let mut lane = ModLaneConsumer::lfo(VoiceId(0), 0);
+    assert_eq!(lane.input_cc, super::LANE_CC[0]);
+    let mut input = control(VoiceId(0), lane.input_cc, 0.75);
+    let mut out = super::OutputEvents::new();
+    lane.mutate(&mut input, &mut out);
+    assert!(out.is_empty(), "a non-passthrough lane CC is consumed");
+    let depth = lane.control_slot_value(3).unwrap();
+    assert!((depth - 0.75).abs() < 0.02, "LFO depth got {depth}");
+}
+
+#[test]
+fn lane_cc_drives_envelope_attack() {
+    let mut lane = ModLaneConsumer::envelope(VoiceId(0), 2);
+    let mut input = control(VoiceId(0), lane.input_cc, 0.25);
+    let mut out = super::OutputEvents::new();
+    lane.mutate(&mut input, &mut out);
+    let attack = lane.control_slot_value(3).unwrap();
+    assert!((attack - 0.25).abs() < 0.02, "attack got {attack}");
+}
+
+#[test]
+fn passthrough_lane_reemits_on_its_output_lane() {
+    let mut lane = ModLaneConsumer::envelope(VoiceId(0), 0);
+    lane.set_mode(super::ModeAxis::Main, 4);
+    let mut input = control(VoiceId(0), lane.input_cc, 0.6);
+    let mut out = super::OutputEvents::new();
+    lane.mutate(&mut input, &mut out);
+    assert_eq!(
+        out.as_slice(),
+        &[VoiceOutput::Control {
+            voice: VoiceId(0),
+            lane: 0,
+            value: 0.6
+        }]
+    );
+}
+
+#[test]
+fn shape_switch_recalls_the_last_lane_cc() {
+    let mut lane = ModLaneConsumer::lfo(VoiceId(0), 0);
+    let value = 64.0 / 127.0;
+    let mut input = control(VoiceId(0), lane.input_cc, value);
+    let mut out = super::OutputEvents::new();
+    lane.mutate(&mut input, &mut out);
+    assert_eq!(lane.last_input, Some(value));
+
+    // LFO -> envelope: the stored value re-applies to attack.
+    let mut out = super::OutputEvents::new();
+    let mut set = mode(VoiceId(0), 8, 0);
+    lane.mutate(&mut set, &mut out);
+    let attack = lane.control_slot_value(3).unwrap();
+    assert!(
+        (attack - value).abs() < 0.02,
+        "recalled attack got {attack}"
+    );
+
+    // -> Passthrough: the stored value is emitted on the lane output.
+    let mut out = super::OutputEvents::new();
+    let mut set = mode(VoiceId(0), 8, 4);
+    lane.mutate(&mut set, &mut out);
+    assert_eq!(
+        out.as_slice(),
+        &[VoiceOutput::Control {
+            voice: VoiceId(0),
+            lane: 0,
+            value
+        }]
+    );
+
+    // A fresh lane with no input keeps shape defaults.
+    let lane = ModLaneConsumer::lfo(VoiceId(0), 1);
+    assert_eq!(lane.last_input, None);
+}
+
+#[test]
+fn core_emits_exactly_one_note_and_routes_lane_cc() {
+    let (output, mut receiver) = voice_outputs();
+    let mut core = super::Core::new(output);
+
+    // A press through the chain emits one note (Octave is at zero shift).
+    block_on(core.process(press(VoiceId(0), 60)));
+    let msg = receiver.try_recv().unwrap();
+    assert_eq!(
+        msg,
+        OutputMessage::Semantic(VoiceOutput::NoteOn {
+            voice: VoiceId(0),
+            note: 60,
+            velocity: 100
+        })
+    );
+    assert!(receiver.try_recv().is_err(), "exactly one note is emitted");
+
+    // A lane CC is claimed: it does not pass through raw.
+    block_on(async {
+        let claimed = core.process(control(VoiceId(0), 1, 0.5)).await;
+        assert_eq!(claimed, super::Routed::Handled, "CC 1 is owned by lane 0");
+        let unclaimed = core.process(control(VoiceId(0), 64, 0.5)).await;
+        assert_eq!(unclaimed, super::Routed::Unhandled, "CC 64 has no owner");
+    });
+}
+
+#[test]
+fn lane_note_gate_still_starts_retriggered_shapes() {
+    // A note-triggered lane idles until a press arrives, then advances.
+    let mut lane = ModLaneConsumer::envelope(VoiceId(0), 0);
+    lane.set_mode(super::ModeAxis::Main, 3); // LFO, NOTE_ONCE
+    assert!(lane.advance(5).is_none(), "note-triggered LFO waits");
+    let mut input = press(VoiceId(0), 60);
+    let mut out = super::OutputEvents::new();
+    lane.mutate(&mut input, &mut out);
+    assert!(
+        lane.advance(5).is_some(),
+        "a press opens the gate and starts the cycle"
+    );
+}
+
+#[test]
+fn midi_cc_translates_to_control_and_leaves_notes_alone() {
+    use midi_msg::{Channel, ChannelVoiceMsg, ControlChange, MidiMsg};
+    let midi = crate::midi::MidiController::new();
+
+    let cc = MidiMsg::ChannelVoice {
+        channel: Channel::Ch1,
+        msg: ChannelVoiceMsg::ControlChange {
+            control: ControlChange::CC {
+                control: 1,
+                value: 64,
+            },
+        },
+    };
+    let inputs = midi.translate(&cc).unwrap();
+    assert!(matches!(
+        inputs.as_slice(),
+        [Input::Control { voice: VoiceId(0), cc: 1, value }] if (*value - 64.0 / 127.0).abs() < 1e-6
+    ));
+
+    let lsb = MidiMsg::ChannelVoice {
+        channel: Channel::Ch1,
+        msg: ChannelVoiceMsg::ControlChange {
+            control: ControlChange::CC {
+                control: 33,
+                value: 10,
+            },
+        },
+    };
+    // CC 33 is still a plain CC; Core has no owner and passes it through raw.
+    let inputs = midi.translate(&lsb).unwrap();
+    assert!(matches!(inputs.as_slice(), [Input::Control { cc: 33, .. }]));
+
+    let note = MidiMsg::ChannelVoice {
+        channel: Channel::Ch1,
+        msg: ChannelVoiceMsg::NoteOn {
+            note: 60,
+            velocity: 100,
+        },
+    };
+    let inputs = midi.translate(&note).unwrap();
+    assert!(matches!(
+        inputs.as_slice(),
+        [Input::Note(NoteTransition { note: 60, .. })]
+    ));
+}
+
+#[test]
+fn patch_descriptor_matches_routes() {
+    // The single patch declaration drives both construction and routing.
+    assert_eq!(super::PATCH.len(), super::SLOT_COUNT as usize);
+    assert_eq!(super::PATCH[4], super::Kind::Octave);
+    assert_eq!(super::PATCH[5], super::Kind::Glider);
+    assert_eq!(super::PATCH[8], super::Kind::ModLane { lane: 0 });
+    assert_eq!(super::PATCH[11], super::Kind::ModLane { lane: 3 });
+
+    // Each descriptor's declared CC is the lane's input CC.
+    assert_eq!(super::PATCH[8].owned_ccs(), &[super::LANE_CC[0]]);
+    assert_eq!(super::PATCH[11].owned_ccs(), &[super::LANE_CC[3]]);
+    assert!(super::PATCH[4].accepts_notes());
+    assert!(!super::PATCH[0].accepts_notes());
+}
+
+#[test]
+fn patch_lanes_start_in_consumer_declared_shapes() {
+    // The lane owns its per-index defaults; `consumer_for` must not repeat
+    // them. MOD1/MOD2 start as free-running LFOs, MOD3/MOD4 as envelopes.
+    let (output, _receiver) = voice_outputs();
+    let core = super::Core::new(output);
+    let expect = [(0u8, 3u8, 2u8), (1, 3, 2), (2, 0, 0), (3, 0, 0)];
+    for (lane, main, secondary) in expect {
+        let slot = super::Slot(8 + lane);
+        let snapshot = core
+            .snapshot(VoiceId(0), slot)
+            .expect("lane slot has a snapshot");
+        assert_eq!(snapshot.modes[0], main, "lane {lane} main mode");
+        assert_eq!(snapshot.modes[1], secondary, "lane {lane} trigger mode");
+    }
+}
+
+#[test]
+fn mutator_descriptor_flags_agree_with_build() {
+    // Construction is derived from PATCH, so every note slot maps to a note
+    // mutator. Verify the constant/instance bridge used by `Core::new`.
+    let (output, _receiver) = voice_outputs();
+    let core = super::Core::new(output);
+    for &slot in &super::ROUTES.note[..super::ROUTES.note_len as usize] {
+        assert!(core.snapshot(VoiceId(0), super::Slot(slot)).is_some());
+    }
+}
+
+#[test]
+fn kind_delegates_to_consumer_declarations() {
+    // `Kind` no longer hard-codes behavior: it reports what each consumer's
+    // own `Mutator` impl declares.
+    assert_eq!(super::Kind::Octave.accepts_notes(), Octave::ACCEPTS_NOTES);
+    assert_eq!(
+        super::Kind::Glider.accepts_notes(),
+        super::consumers::Glider::ACCEPTS_NOTES
+    );
+    assert_eq!(
+        super::Kind::ModLane { lane: 2 }.accepts_notes(),
+        ModLaneConsumer::ACCEPTS_NOTES
+    );
+    assert!(!super::Kind::Noop.accepts_notes());
+
+    assert!(super::Kind::Octave.owned_ccs().is_empty());
+    assert_eq!(
+        super::Kind::ModLane { lane: 1 }.owned_ccs(),
+        ModLaneConsumer::owned_ccs_for(1)
+    );
+    // Instance construction uses the same declaration.
+    let lane = ModLaneConsumer::envelope(VoiceId(0), 1);
+    assert_eq!(lane.input_cc, ModLaneConsumer::owned_ccs_for(1)[0]);
+}
+
+// --- Status queries (selection-driven pull) ------------------------------
+
+#[test]
+fn status_of_noop_slot_is_idle_with_snapshot() {
+    let (output, _receiver) = voice_outputs();
+    let core = super::Core::new(output);
+    // Slot 0 is a Noop in the default patch.
+    let status = core.status(VoiceId(0), super::Slot(0));
+    assert!(status.consumer.is_some(), "every valid slot has a snapshot");
+    assert_eq!(status.activity, super::Activity::Idle);
+    // Lane summary is per-voice: MOD1/MOD2 are free-running LFOs and already
+    // report a level; MOD3/MOD4 envelopes wait for a note.
+    assert!(status.lanes[0].is_some());
+    assert!(status.lanes[1].is_some());
+    assert_eq!(status.lanes[2..], [None, None]);
+}
+
+#[test]
+fn status_of_invalid_voice_is_empty() {
+    let (output, _receiver) = voice_outputs();
+    let core = super::Core::new(output);
+    let status = core.status(VoiceId(99), super::Slot(0));
+    assert!(status.consumer.is_none());
+    assert_eq!(status.activity, super::Activity::Idle);
+    assert_eq!(status.lanes, [None; super::LANE_COUNT]);
+}
+
+#[test]
+fn free_lfo_status_reports_advancing_phase_and_lane_level() {
+    // Slot 8 is MOD1, a free-running LFO. A fresh voice starts it, but the
+    // phase only moves once ticks arrive.
+    let mut lane = ModLaneConsumer::lfo(VoiceId(0), 0);
+    lane.advance(5);
+    let super::Activity::Lfo { phase } = lane.activity() else {
+        panic!("free-running LFO should report Lfo activity");
+    };
+    assert!((0.0..1.0).contains(&phase), "phase out of range: {phase}");
+    assert!(lane.output_level().is_some(), "running LFO emits a level");
+}
+
+#[test]
+fn envelope_status_reports_stage_and_progress_mid_attack() {
+    let mut lane = ModLaneConsumer::envelope(VoiceId(0), 2);
+    assert_eq!(
+        lane.activity(),
+        super::Activity::Idle,
+        "idle before trigger"
+    );
+    // Attack defaults to a nonzero length; one small tick lands mid-stage.
+    lane.set_mode(super::ModeAxis::Secondary, Trigger::NOTE_LOOP.index());
+    let mut input = press(VoiceId(0), 60);
+    let mut out = super::OutputEvents::new();
+    lane.mutate(&mut input, &mut out);
+    lane.advance(1);
+    match lane.activity() {
+        super::Activity::Envelope {
+            stage,
+            progress,
+            level,
+        } => {
+            assert_eq!(stage, 0, "attack is stage 0");
+            assert!((0.0..1.0).contains(&progress), "progress {progress}");
+            assert!((0.0..=1.0).contains(&level), "level {level}");
+        }
+        other => panic!("expected Envelope activity, got {other:?}"),
+    }
+}
+
+#[test]
+fn envelope_status_is_idle_after_completion() {
+    let mut lane = ModLaneConsumer::envelope(VoiceId(0), 0);
+    lane.set_mode(super::ModeAxis::Secondary, Trigger::NOTE_ONCE.index());
+    let mut input = press(VoiceId(0), 60);
+    let mut out = super::OutputEvents::new();
+    lane.mutate(&mut input, &mut out);
+    // A very long advance completes the whole one-shot cycle.
+    lane.advance(1_000_000);
+    assert_eq!(lane.activity(), super::Activity::Idle);
+}
+
+#[test]
+fn core_status_lane_summary_reflects_running_lane() {
+    let (output, _receiver) = voice_outputs();
+    let mut core = super::Core::new(output);
+    // Let the free-running LFOs tick so they emit.
+    block_on(core.advance(10));
+    let status = core.status(VoiceId(0), super::Slot(8));
+    assert!(status.lanes[0].is_some(), "MOD1 LFO should be running");
+    assert!(status.lanes[1].is_some(), "MOD2 LFO should be running");
+    assert!(status.lanes[2].is_none(), "MOD3 envelope waits for a note");
+    assert!(status.lanes[3].is_none(), "MOD4 envelope waits for a note");
 }

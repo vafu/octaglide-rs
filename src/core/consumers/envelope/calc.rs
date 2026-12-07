@@ -152,6 +152,32 @@ pub fn preview_level(envelope: &crate::core::EnvelopeParams, x: u32) -> f32 {
     }
 }
 
+/// Horizontal preview pixel for a live stage position.
+///
+/// `stage` is the engine's stage index and `progress` is its position within
+/// that stage. The result uses the same fixed time scale as [`preview_level`]
+/// so the playhead stays on the drawn envelope.
+pub fn preview_x(envelope: &crate::core::EnvelopeParams, stage: u8, progress: f32) -> f32 {
+    let mut units = 0.0;
+    for (index, desc) in sequence(envelope.mode.index()).iter().enumerate() {
+        let span = match desc.kind {
+            StageKind::Hold => HOLD_UNITS,
+            StageKind::Ramp { .. } => match desc.sel {
+                StageSel::Attack => visible_duration(&envelope.attack),
+                StageSel::Decay => visible_duration(&envelope.decay),
+                StageSel::Release => visible_duration(&envelope.release),
+                StageSel::None => 0.0,
+            },
+        };
+        if index == stage as usize {
+            units += span * progress.clamp(0.0, 1.0);
+            break;
+        }
+        units += span;
+    }
+    (units * LAST_PIXEL as f32 / TIME_SPAN_UNITS).clamp(0.0, LAST_PIXEL as f32)
+}
+
 fn ramp(time: f32, stage: &crate::core::EnvelopeStageParams, from: f32, to: f32) -> f32 {
     let duration = visible_duration(stage);
     if time < duration {

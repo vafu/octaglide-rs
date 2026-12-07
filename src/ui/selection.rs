@@ -5,7 +5,7 @@
 //! lanes; this module owns the mapping and keeps the axes independent so a
 //! gesture can move one without disturbing the others.
 
-use crate::core::{Slot, VoiceId, SLOT_COUNT};
+use crate::core::{SLOT_COUNT, Slot, VoiceId};
 
 use super::section::Section;
 

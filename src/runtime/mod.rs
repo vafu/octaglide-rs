@@ -10,6 +10,6 @@ pub use buttons::run_buttons;
 pub use channels::RuntimeHandles;
 pub use channels::RuntimeStorage;
 #[cfg(any(feature = "host", test))]
-pub use core_task::handle_event;
+pub use core_task::{handle_event, CoreLoop};
 pub use core_task::run_core;
 pub use midi_dispatch::run_midi_dispatch;

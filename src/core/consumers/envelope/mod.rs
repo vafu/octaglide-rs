@@ -4,7 +4,7 @@
 //! started and stopped by its owning [`ModLaneConsumer`](crate::core::consumers::ModLaneConsumer)
 //! and reports a normalized level each tick.
 
-use crate::core::{Controllable, Modulation};
+use crate::core::{Activity, Controllable, Modulation, Observable};
 
 pub mod calc;
 pub mod params;
@@ -51,6 +51,8 @@ pub struct Envelope {
     engine: Option<Engine>,
     /// Whether the gate is currently open (a note is held).
     gated: bool,
+    /// The most recent level reported by `advance`, for display.
+    last_level: f32,
 }
 
 /// Position of the envelope cycle currently in flight.
@@ -78,6 +80,7 @@ impl Envelope {
             },
             engine: None,
             gated: false,
+            last_level: 0.0,
         }
     }
 
@@ -206,12 +209,7 @@ impl Envelope {
         let stage = self
             .stage_params(engine)
             .expect("ramp stage must have params");
-        calc::envelope_level(
-            progress,
-            stage.curve,
-            self.resolve(from),
-            self.resolve(to),
-        )
+        calc::envelope_level(progress, stage.curve, self.resolve(from), self.resolve(to))
     }
 
     fn advance_stage(&self, engine: &mut Engine) -> bool {
@@ -243,13 +241,45 @@ impl Controllable for Envelope {
     }
 }
 
+impl Observable for Envelope {
+    fn activity(&self) -> Activity {
+        let Some(engine) = self.engine.as_ref() else {
+            return Activity::Idle;
+        };
+        // A finished cycle has effectively stopped; report idle.
+        if engine.finished {
+            return Activity::Idle;
+        }
+        let progress = if self.is_hold(engine) {
+            0.0
+        } else {
+            let duration = self.stage_ms(engine);
+            if duration == 0 {
+                1.0
+            } else {
+                (engine.stage_elapsed as f32 / duration as f32).clamp(0.0, 1.0)
+            }
+        };
+        Activity::Envelope {
+            stage: engine.stage_idx as u8,
+            progress,
+            level: self.last_level.clamp(0.0, 1.0),
+        }
+    }
+}
+
 impl Modulation for Envelope {
     fn start(&mut self) {
         self.engine = Some(Self::fresh());
+        self.last_level = 0.0;
     }
 
     fn gate(&mut self, open: bool) {
         self.gated = open;
+    }
+
+    fn apply_input(&mut self, value: f32) {
+        self.set(EnvelopeControl::AttackDuration, value);
     }
 
     /// Advances the cycle and reports the current level.
@@ -257,6 +287,16 @@ impl Modulation for Envelope {
     /// Returns `None` once the cycle has completed (and on the tick after).
     /// Stage transitions that land inside one tick collapse to the final level.
     fn advance(&mut self, delta_ms: u32) -> Option<f32> {
+        let level = self.advance_cycle(delta_ms);
+        if let Some(value) = level {
+            self.last_level = value;
+        }
+        level
+    }
+}
+
+impl Envelope {
+    fn advance_cycle(&mut self, delta_ms: u32) -> Option<f32> {
         if self.engine.as_ref()?.finished {
             self.engine = None;
             return None;

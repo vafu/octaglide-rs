@@ -3,3 +3,6 @@
 **/*.rs.bk
 /out
 *.hex
+
+.notes/
+.punchlist/

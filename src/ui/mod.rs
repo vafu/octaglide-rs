@@ -7,11 +7,11 @@ mod section;
 mod selection;
 mod snapshot;
 
-pub use buttons::{take_next_release, ButtonDebouncer};
+pub use buttons::{ButtonDebouncer, take_next_release};
 pub use controller::{Controller, UiEvent};
-pub(crate) use envelope_plot::{envelope_plot_level, lfo_plot_level};
 pub use display::draw_snapshot;
 pub use encoder::EncoderDecoder;
+pub(crate) use envelope_plot::{envelope_plot_level, lfo_plot_level};
 pub use section::Section;
 pub use selection::Selection;
 
@@ -47,6 +47,7 @@ pub struct ModTriggerUi {
 pub enum ShapeUi {
     Envelope(crate::core::EnvelopeParams),
     Lfo(crate::core::LfoParams),
+    Passthrough,
 }
 
 /// The consumer model the display renders.
@@ -70,6 +71,16 @@ pub struct GliderUi {
     pub note_on_velocity: u8,
 }
 
+/// Position of the live playhead on the current shape's plot.
+///
+/// Both axes are normalized: `x` runs across the panel, `y` from the bottom
+/// rail to the top rail. The renderer scales them to pixels.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Playhead {
+    pub x: f32,
+    pub y: f32,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct DisplaySnapshot {
     pub track: u8,
@@ -78,4 +89,8 @@ pub struct DisplaySnapshot {
     pub lane: u8,
     pub usb_connected: bool,
     pub model: Option<UiModel>,
+    /// Live phase/progress of the selected consumer, if it is moving.
+    pub playhead: Option<Playhead>,
+    /// Current output level of each modulation lane on this voice.
+    pub lanes: [Option<f32>; crate::core::LANE_COUNT],
 }

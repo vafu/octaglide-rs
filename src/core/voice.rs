@@ -1,52 +1,56 @@
+use super::consumers::Mutator;
 use super::{
-    Consumer, Controllable, Gate, Input, NoteKind, NoteRole, NoteTransition, OutputEvents,
-    Routing, Slot, SlotConsumer, Switchable, Timed, Voice, VoiceOutput,
+    Activity, Controllable, Input, LANE_COUNT, NoteKind, NoteTransition, Observable, OutputEvents,
+    Routes, Slot, SlotConsumer, Switchable, Timed, Voice, VoiceOutput,
 };
 
 impl Voice {
-    /// Fans one note edge out by each slot's [`NoteRole`].
+    /// Runs one note edge through the ordered note chain.
     ///
-    /// Voicing consumers receive the full note (and may retarget it for later
-    /// slots); modulation lanes receive only content-free gate edges.
-    pub(super) fn process_note(&mut self, transition: NoteTransition) -> OutputEvents {
+    /// Each note mutator rewrites the shared transition in place; auxiliary
+    /// output (slide notes, pitch bends) is collected. The runner emits the
+    /// final note exactly once, then the aux output.
+    pub(super) fn process_note(
+        &mut self,
+        routes: &Routes,
+        transition: NoteTransition,
+    ) -> OutputEvents {
         let mut out = OutputEvents::new();
-        let mut current = transition;
-        let gate = gate_for(transition);
+        let mut current = Input::Note(transition);
 
-        for consumer in self.slots.iter_mut() {
-            match consumer.note_role() {
-                NoteRole::None => {}
-                NoteRole::Gate => {
-                    if let Some(gate) = gate {
-                        consumer.gate(gate);
-                    }
-                }
-                NoteRole::Full => {
-                    let mut produced = OutputEvents::new();
-                    let routing = consumer.consume(&Input::Note(current), &mut produced);
+        for &slot in &routes.note[..routes.note_len as usize] {
+            let Some(consumer) = self.slots.get_mut(slot as usize) else {
+                continue;
+            };
+            consumer.mutate(&mut current, &mut out);
+        }
 
-                    if routing == Routing::Consumed && !produced.is_empty() {
-                        if let Some(next) = retarget(&produced, current) {
-                            current = next;
-                        }
-                    }
-                    for msg in produced {
-                        out.push(msg).ok();
-                    }
-                }
-            }
+        if let Input::Note(transition) = current {
+            let note = match transition.kind {
+                NoteKind::Press => VoiceOutput::NoteOn {
+                    voice: transition.voice,
+                    note: transition.note,
+                    velocity: transition.velocity,
+                },
+                NoteKind::Release => VoiceOutput::NoteOff {
+                    voice: transition.voice,
+                    note: transition.note,
+                    velocity: transition.velocity,
+                },
+            };
+            out.push(note).ok();
         }
 
         out
     }
 
-    /// Runs one addressed event through exactly one slot.
-    pub(super) fn process_addressed(&mut self, slot: Slot, input: Input) -> OutputEvents {
+    /// Runs one addressed event (UI edit or routed CC) through exactly one slot.
+    pub(super) fn process_addressed(&mut self, slot: Slot, mut input: Input) -> OutputEvents {
         let Some(consumer) = self.slots.get_mut(slot.as_usize()) else {
             return OutputEvents::new();
         };
         let mut out = OutputEvents::new();
-        consumer.consume(&input, &mut out);
+        consumer.mutate(&mut input, &mut out);
         out
     }
 
@@ -65,27 +69,28 @@ impl Voice {
     pub(super) fn snapshot(&self, slot: Slot) -> Option<super::ConsumerSnapshot> {
         Some(self.slots.get(slot.as_usize())?.snapshot())
     }
-}
 
-/// The gate edge a note transition implies, or `None` if it changes nothing.
-fn gate_for(transition: NoteTransition) -> Option<Gate> {
-    match transition.kind {
-        NoteKind::Press => Some(Gate::Start),
-        NoteKind::Release if !transition.any_held => Some(Gate::Stop),
-        NoteKind::Release => None,
+    pub(super) fn activity(&self, slot: Slot) -> Activity {
+        self.slots
+            .get(slot.as_usize())
+            .map_or(Activity::Idle, SlotConsumer::activity)
     }
-}
 
-fn retarget(produced: &OutputEvents, current: NoteTransition) -> Option<NoteTransition> {
-    produced.iter().find_map(|msg| match *msg {
-        VoiceOutput::NoteOn { note, velocity, .. } if current.kind == NoteKind::Press => {
-            Some(NoteTransition { note, velocity, ..current })
+    /// Current output level of each modulation lane, indexed by lane number.
+    ///
+    /// Walks the live slots so it never depends on a separate patch copy.
+    pub(super) fn lane_levels(&self) -> [Option<f32>; LANE_COUNT] {
+        let mut levels = [None; LANE_COUNT];
+        for consumer in &self.slots {
+            if let SlotConsumer::ModLane(lane) = consumer {
+                let index = lane.lane() as usize;
+                if let Some(slot) = levels.get_mut(index) {
+                    *slot = lane.output_level();
+                }
+            }
         }
-        VoiceOutput::NoteOff { note, velocity, .. } if current.kind == NoteKind::Release => {
-            Some(NoteTransition { note, velocity, ..current })
-        }
-        _ => None,
-    })
+        levels
+    }
 }
 
 impl SlotConsumer {
@@ -108,12 +113,12 @@ impl SlotConsumer {
         }
     }
 
-    pub(super) fn kind(&self) -> super::ConsumerKind {
+    pub(super) fn kind(&self) -> super::Kind {
         match self {
-            Self::Noop(_) => super::ConsumerKind::Noop,
-            Self::Octave(_) => super::ConsumerKind::Octave,
-            Self::Glider(_) => super::ConsumerKind::Glider,
-            Self::ModLane(_) => super::ConsumerKind::ModTrigger,
+            Self::Noop(_) => super::Kind::Noop,
+            Self::Octave(_) => super::Kind::Octave,
+            Self::Glider(_) => super::Kind::Glider,
+            Self::ModLane(lane) => super::Kind::ModLane { lane: lane.lane() },
         }
     }
 }

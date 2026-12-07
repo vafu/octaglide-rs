@@ -3,9 +3,10 @@ use heapless::Vec;
 use crate::output::{OutputMessage, OutputSender};
 
 use super::consumers::{Glider, ModLaneConsumer, Noop, Octave, SlotConsumer};
+use super::routing::{Kind, PATCH, ROUTES};
 use super::{
-    Core, HeldNotes, Input, NoteKind, NoteTransition, OutputEvents, Slot, Voice, VoiceId,
-    MAX_VOICES,
+    Core, HeldNotes, Input, MAX_VOICES, NoteKind, NoteTransition, OutputEvents, Slot, Voice,
+    VoiceId,
 };
 
 impl Core {
@@ -13,29 +14,13 @@ impl Core {
         let mut voices = Vec::new();
         for index in 0..MAX_VOICES {
             let id = VoiceId(index as u8);
-            // Default patch: 0-3 Sequencing (empty), 4-5 Voicing, 8-9 LFOs
-            // (MOD1/MOD2), 10-11 envelopes (MOD3/MOD4), 12-15 Reserved. Empty
-            // slots hold `Noop`. Mod N maps to CC N.
+            let mut slots = [const { SlotConsumer::Noop(Noop) }; super::SLOT_COUNT as usize];
+            for (slot, kind) in slots.iter_mut().zip(PATCH.iter()) {
+                *slot = consumer_for(*kind, id);
+            }
             voices
                 .push(Voice {
-                    slots: [
-                        SlotConsumer::Noop(Noop),
-                        SlotConsumer::Noop(Noop),
-                        SlotConsumer::Noop(Noop),
-                        SlotConsumer::Noop(Noop),
-                        SlotConsumer::Octave(Octave::new(id)),
-                        SlotConsumer::Glider(Glider::new(id)),
-                        SlotConsumer::Noop(Noop),
-                        SlotConsumer::Noop(Noop),
-                        SlotConsumer::ModLane(ModLaneConsumer::lfo(id, 0)),
-                        SlotConsumer::ModLane(ModLaneConsumer::lfo(id, 1)),
-                        SlotConsumer::ModLane(ModLaneConsumer::envelope(id, 2)),
-                        SlotConsumer::ModLane(ModLaneConsumer::envelope(id, 3)),
-                        SlotConsumer::Noop(Noop),
-                        SlotConsumer::Noop(Noop),
-                        SlotConsumer::Noop(Noop),
-                        SlotConsumer::Noop(Noop),
-                    ],
+                    slots,
                     notes: HeldNotes::new(),
                 })
                 .unwrap();
@@ -43,22 +28,36 @@ impl Core {
         Core { voices, output }
     }
 
-    pub async fn process(&mut self, input: Input) {
+    pub async fn process(&mut self, input: Input) -> super::Routed {
         match input {
             Input::Note(transition) => {
                 let voice = transition.voice;
                 let Some(target) = self.voice_mut(voice) else {
-                    return;
+                    return super::Routed::Unhandled;
                 };
                 let transition = update_notes(&mut target.notes, transition);
-                let outputs = target.process_note(transition);
+                let outputs = target.process_note(&ROUTES, transition);
                 self.emit(outputs).await;
+                super::Routed::Handled
+            }
+            Input::Control { voice, cc, .. } => {
+                let Some(slot) = ROUTES.cc_slot(cc) else {
+                    return super::Routed::Unhandled;
+                };
+                let Some(target) = self.voice_mut(voice) else {
+                    return super::Routed::Unhandled;
+                };
+                let outputs = target.process_addressed(Slot(slot), input);
+                self.emit(outputs).await;
+                super::Routed::Handled
             }
             Input::ControlUpdate { voice, slot, .. } | Input::ModeSet { voice, slot, .. } => {
-                if let Some(target) = self.voice_mut(voice) {
-                    let outputs = target.process_addressed(slot, input);
-                    self.emit(outputs).await;
-                }
+                let Some(target) = self.voice_mut(voice) else {
+                    return super::Routed::Unhandled;
+                };
+                let outputs = target.process_addressed(slot, input);
+                self.emit(outputs).await;
+                super::Routed::Handled
             }
         }
     }
@@ -78,6 +77,25 @@ impl Core {
         self.voice(voice).and_then(|voice| voice.snapshot(slot))
     }
 
+    /// Live status of the consumer at `voice`/`slot`, plus the voice's lanes.
+    ///
+    /// Pure query: the address comes from the caller, so core holds no
+    /// selection state.
+    pub fn status(&self, voice: VoiceId, slot: Slot) -> super::Status {
+        let Some(target) = self.voice(voice) else {
+            return super::Status {
+                consumer: None,
+                activity: super::Activity::Idle,
+                lanes: [None; super::LANE_COUNT],
+            };
+        };
+        super::Status {
+            consumer: target.snapshot(slot),
+            activity: target.activity(slot),
+            lanes: target.lane_levels(),
+        }
+    }
+
     fn voice(&self, id: VoiceId) -> Option<&Voice> {
         self.voices.get(id.0 as usize)
     }
@@ -90,6 +108,20 @@ impl Core {
         for msg in messages {
             self.output.send(OutputMessage::Semantic(msg)).await.ok();
         }
+    }
+}
+
+/// The single `Kind -> SlotConsumer` bridge; there is no second patch literal.
+///
+/// Each consumer constructs itself from its own declarations, so per-slot
+/// policy (e.g. which shape a lane starts in) is not repeated here.
+fn consumer_for(kind: Kind, id: VoiceId) -> SlotConsumer {
+    match kind {
+        Kind::Noop => SlotConsumer::Noop(Noop),
+        Kind::Octave => SlotConsumer::Octave(Octave::new()),
+        Kind::Glider => SlotConsumer::Glider(Glider::new(id)),
+        // The lane itself knows which shape it starts in.
+        Kind::ModLane { lane } => SlotConsumer::ModLane(ModLaneConsumer::new(id, lane)),
     }
 }
 
@@ -117,4 +149,3 @@ fn update_notes(notes: &mut HeldNotes, transition: NoteTransition) -> NoteTransi
         }
     }
 }
-

@@ -1,12 +1,13 @@
-//! Consumers: the addressable occupants of a voice's four sections.
+//! Mutators: the addressable occupants of a voice's four sections.
 //!
-//! A consumer reacts to `Input`, exposes controls and modes to the UI (via
-//! [`Controllable`]), and may produce timed output via [`Timed`]. Modulation
-//! lanes additionally own a [`Modulation`] shape and a trigger policy.
+//! A mutator rewrites an [`Input`] in place or emits auxiliary output. It may
+//! also expose controls and modes to the UI (via [`Controllable`]) and produce
+//! timed output via [`Timed`]. Modulation lanes additionally own a
+//! [`Modulation`] shape and a trigger policy.
 
 use enum_dispatch::enum_dispatch;
 
-use crate::core::{Controllable, Gate, Input, NoteRole, OutputEvents};
+use crate::core::{Controllable, Input, OutputEvents};
 
 pub mod envelope;
 pub(crate) mod glide;
@@ -14,44 +15,40 @@ mod lane;
 pub mod lfo;
 mod noop;
 mod octave;
+mod passthrough;
 
 pub use self::glide::Glider;
-pub use self::lane::ModLaneConsumer;
+pub use self::lane::{LaneMode, ModLaneConsumer};
 pub use self::noop::Noop;
 pub use self::octave::Octave;
 
 pub const CONTROL_SLOTS: usize = 8;
 
-/// What a consumer decided to do with the input it received.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Routing {
-    /// The event continues to the rest of the chain.
-    Forward,
-    /// The consumer handled the event; the chain stops here.
-    Consumed,
-}
+/// Behaviour shared by every addressable occupant.
+///
+/// `mutate` receives one owned input. Note mutators rewrite the transition in
+/// place; the runner emits the final note exactly once after the chain. `out`
+/// carries auxiliary output only (pitch bends, slide notes, re-emitted CCs).
+///
+/// Each implementation declares what it needs. [`crate::core::ROUTES`] is
+/// derived from these declarations via [`crate::core::Kind`].
+pub trait Mutator: Controllable {
+    /// Whether this mutator takes part in the ordered note chain.
+    const ACCEPTS_NOTES: bool = false;
 
-/// Behaviour shared by every addressable consumer.
-#[enum_dispatch]
-pub trait Consumer: Controllable {
-    /// Handles one semantic input addressed to this consumer.
-    fn consume(&mut self, input: &Input, out: &mut OutputEvents) -> Routing;
+    /// Fixed CCs this mutator claims. Lanes override this per instance via
+    /// [`ModLaneConsumer::owned_ccs_for`].
+    const OWNED_CCS: &'static [u8] = &[];
 
-    /// How this consumer takes part in the note fan-out.
+    /// Applies this mutator to one input.
     ///
-    /// `Full` gets note events; `Gate` gets content-free gate edges; `None`
-    /// is skipped. Addressed events (`ControlUpdate`, `ModeSet`) always reach
-    /// their slot regardless of role.
-    fn note_role(&self) -> NoteRole {
-        NoteRole::None
-    }
-
-    /// Delivers a content-free gate edge. Only `Gate`-role consumers see these.
-    fn gate(&mut self, _gate: Gate) {}
+    /// Note mutators rewrite the transition in place; the runner emits the
+    /// final note.
+    fn mutate(&mut self, input: &mut Input, out: &mut OutputEvents);
 }
 
-/// The 16 consumers of one voice: four sections of four slots.
-#[enum_dispatch(Consumer, Timed, Controllable, Switchable)]
+/// The 16 mutators of one voice: four sections of four slots.
+#[enum_dispatch(Timed, Controllable, Switchable, Observable)]
 #[derive(Debug)]
 pub enum SlotConsumer {
     Noop(Noop),
@@ -60,12 +57,13 @@ pub enum SlotConsumer {
     ModLane(ModLaneConsumer),
 }
 
-/// Stable identity of a consumer implementation, used in snapshots.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ConsumerKind {
-    Noop,
-    Octave,
-    Glider,
-    /// A modulation lane; the UI renders it as an envelope for now.
-    ModTrigger,
+impl Mutator for SlotConsumer {
+    fn mutate(&mut self, input: &mut Input, out: &mut OutputEvents) {
+        match self {
+            Self::Noop(inner) => inner.mutate(input, out),
+            Self::Octave(inner) => inner.mutate(input, out),
+            Self::Glider(inner) => inner.mutate(input, out),
+            Self::ModLane(inner) => inner.mutate(input, out),
+        }
+    }
 }

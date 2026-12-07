@@ -1,18 +1,18 @@
 //! The inert occupant of an unimplemented slot.
 
-use crate::core::{Controllable, Input, OutputEvents, Switchable, Timed};
+use crate::core::{Controllable, Input, Observable, OutputEvents, Switchable, Timed};
 
-use super::{Consumer, Routing};
+use super::Mutator;
 
-/// Forwards every event untouched. Used for the Reserved section and for any
+/// Leaves every input untouched. Used for the Reserved section and for any
 /// slot that has no implementation yet.
 #[derive(Debug)]
 pub struct Noop;
 
-impl Consumer for Noop {
-    fn consume(&mut self, _input: &Input, _out: &mut OutputEvents) -> Routing {
-        Routing::Forward
-    }
+impl Mutator for Noop {
+    const ACCEPTS_NOTES: bool = false;
+
+    fn mutate(&mut self, _input: &mut Input, _out: &mut OutputEvents) {}
 }
 
 impl Controllable for Noop {}
@@ -20,3 +20,5 @@ impl Controllable for Noop {}
 impl Timed for Noop {}
 
 impl Switchable for Noop {}
+
+impl Observable for Noop {}
