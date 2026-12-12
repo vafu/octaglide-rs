@@ -1,3 +1,5 @@
+use crate::core::{FixedName, MAX_NAME};
+
 mod buttons;
 mod controller;
 mod display;
@@ -56,6 +58,14 @@ pub enum UiModel {
     Octave(OctaveUi),
     Glider(GliderUi),
     ModTrigger(ModTriggerUi),
+    Quantizer(QuantizerUi),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct QuantizerUi {
+    pub root: &'static str,
+    pub bank: &'static str,
+    pub scale: FixedName<MAX_NAME>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]

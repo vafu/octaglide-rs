@@ -16,11 +16,13 @@ pub mod lfo;
 mod noop;
 mod octave;
 mod passthrough;
+mod quantizer;
 
 pub use self::glide::Glider;
 pub use self::lane::{LaneMode, ModLaneConsumer};
 pub use self::noop::Noop;
 pub use self::octave::Octave;
+pub use self::quantizer::Quantizer;
 
 /// One address per physical control: four sliders times two banks.
 pub const CONTROL_SLOTS: usize = 8;
@@ -56,6 +58,7 @@ pub enum SlotConsumer {
     Octave(Octave),
     Glider(Glider),
     ModLane(ModLaneConsumer),
+    Quantizer(Quantizer),
 }
 
 impl Mutator for SlotConsumer {
@@ -65,6 +68,7 @@ impl Mutator for SlotConsumer {
             Self::Octave(inner) => inner.mutate(input, out),
             Self::Glider(inner) => inner.mutate(input, out),
             Self::ModLane(inner) => inner.mutate(input, out),
+            Self::Quantizer(inner) => inner.mutate(input, out),
         }
     }
 }

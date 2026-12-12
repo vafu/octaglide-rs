@@ -7,6 +7,7 @@ mod core;
 mod modulator;
 mod notes;
 mod routing;
+mod scales;
 mod voice;
 
 use heapless::Vec;
@@ -26,6 +27,7 @@ pub use self::notes::{HeldNotes, NoteKind, NoteTransition};
 pub use self::routing::{Kind, LANE_CC, Routes, lane_cc};
 #[cfg(test)]
 pub use self::routing::{PATCH, ROUTES};
+pub use self::scales::{FixedName, MAX_NAME};
 
 #[cfg(target_os = "none")]
 pub(crate) use control::normalize_adc_10bit;
@@ -73,6 +75,7 @@ impl Slot {
 pub struct Core {
     voices: Vec<Voice, MAX_VOICES>,
     output: OutputSender,
+    scales: scales::ScaleLibrary,
 }
 
 /// Whether Core acted on an input.
@@ -97,6 +100,11 @@ pub enum Input {
     Control {
         voice: VoiceId,
         cc: u8,
+        value: f32,
+    },
+    /// Incoming pitch bend, `-1.0..=1.0` of the configured bend range.
+    PitchBend {
+        voice: VoiceId,
         value: f32,
     },
     /// Select one of a consumer's modes by index. The UI owns wrapping.
@@ -131,6 +139,16 @@ pub struct VoiceId(pub u8);
 /// Number of modulation lanes per voice.
 pub const LANE_COUNT: usize = 4;
 
+/// Resolved display names for a quantizer.
+///
+/// Names come from core because user scale names live only in the library.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct QuantizerText {
+    pub root: &'static str,
+    pub bank: &'static str,
+    pub scale: FixedName<MAX_NAME>,
+}
+
 /// Snapshot of one consumer for UI display.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ConsumerSnapshot {
@@ -141,6 +159,8 @@ pub struct ConsumerSnapshot {
     pub modes: [u8; 2],
     /// Selectable count on [Main, Secondary]; zero means not switchable.
     pub mode_counts: [u8; 2],
+    /// Resolved display names, for consumers that need them.
+    pub text: Option<QuantizerText>,
 }
 
 /// Live status of one consumer plus its voice's lane summary.

@@ -45,6 +45,35 @@ impl Voice {
     }
 
     /// Runs one addressed event (UI edit or routed CC) through exactly one slot.
+    /// Runs an incoming pitch bend through the note chain.
+    ///
+    /// Only pitch-owning consumers (the Glider) react; everything else
+    /// ignores it.
+    pub(super) fn process_pitch_bend(&mut self, routes: &Routes, mut input: Input) -> OutputEvents {
+        let mut out = OutputEvents::new();
+        for &slot in &routes.note[..routes.note_len as usize] {
+            let Some(consumer) = self.slots.get_mut(slot as usize) else {
+                continue;
+            };
+            consumer.mutate(&mut input, &mut out);
+        }
+        out
+    }
+
+    /// Re-resolves the consumer at `slot` against a scale library.
+    pub(super) fn refresh_scales(&mut self, library: &super::scales::ScaleLibrary, slot: Slot) {
+        if let Some(consumer) = self.slots.get_mut(slot.as_usize()) {
+            consumer.refresh_scales(library);
+        }
+    }
+
+    /// Re-resolves every consumer against a scale library.
+    pub(super) fn refresh_all_scales(&mut self, library: &super::scales::ScaleLibrary) {
+        for consumer in self.slots.iter_mut() {
+            consumer.refresh_scales(library);
+        }
+    }
+
     pub(super) fn process_addressed(&mut self, slot: Slot, mut input: Input) -> OutputEvents {
         let Some(consumer) = self.slots.get_mut(slot.as_usize()) else {
             return OutputEvents::new();
@@ -110,6 +139,20 @@ impl SlotConsumer {
                 self.mode_count(super::ModeAxis::Main),
                 self.mode_count(super::ModeAxis::Secondary),
             ],
+            text: self.text(),
+        }
+    }
+
+    pub(super) fn refresh_scales(&mut self, library: &super::scales::ScaleLibrary) {
+        if let Self::Quantizer(quantizer) = self {
+            quantizer.refresh(library);
+        }
+    }
+
+    pub(super) fn text(&self) -> Option<super::QuantizerText> {
+        match self {
+            Self::Quantizer(quantizer) => Some(quantizer.text()),
+            _ => None,
         }
     }
 
@@ -119,6 +162,7 @@ impl SlotConsumer {
             Self::Octave(_) => super::Kind::Octave,
             Self::Glider(_) => super::Kind::Glider,
             Self::ModLane(lane) => super::Kind::ModLane { lane: lane.lane() },
+            Self::Quantizer(_) => super::Kind::Quantizer,
         }
     }
 }

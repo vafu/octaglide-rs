@@ -5,7 +5,7 @@ use enum_dispatch::enum_dispatch;
 use crate::core::OutputEvents;
 // `#[enum_dispatch]` on a trait generates impls for every enum linked to it,
 // so that enum must be nameable here.
-use crate::core::consumers::{Glider, ModLaneConsumer, Noop, Octave, SlotConsumer};
+use crate::core::consumers::{Glider, ModLaneConsumer, Noop, Octave, Quantizer, SlotConsumer};
 
 /// How a lane starts and repeats.
 ///

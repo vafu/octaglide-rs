@@ -47,6 +47,22 @@ where
         return Ok(());
     }
 
+    if let UiModel::Quantizer(model) = current {
+        draw_usb_status(display, usb_connected)?;
+        draw_heading(display, snapshot, text_style)?;
+        use core::fmt::Write;
+        let mut line = heapless::String::<32>::new();
+        let _ = write!(line, "Root: {}", model.root);
+        Text::new(&line, Point::new(0, 20), text_style).draw(display)?;
+        let mut line = heapless::String::<32>::new();
+        let _ = write!(line, "{}", model.bank);
+        Text::new(&line, Point::new(0, 32), text_style).draw(display)?;
+        let mut line = heapless::String::<32>::new();
+        let _ = write!(line, "{}", model.scale);
+        Text::new(&line, Point::new(0, 44), text_style).draw(display)?;
+        return Ok(());
+    }
+
     let UiModel::ModTrigger(current) = current else {
         return Ok(());
     };

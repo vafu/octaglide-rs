@@ -44,26 +44,34 @@ impl GlideControl {
 pub struct Glider {
     voice: VoiceId,
     params: GlideParams,
-    /// The in-progress slide, from one note to another.
+    /// The in-progress slide, from one pitch to another.
     slide: Option<Slide>,
+    /// Pitch of the note that should be sounding right now, in cents.
+    current_cents: i32,
+    /// Key of the note that should be sounding right now.
+    current_key: u8,
+    /// Last incoming pitch bend, `-1..=1` of the bend range.
+    bend_in: f32,
 }
 
 /// Position of the slide currently in flight.
 #[derive(Debug)]
 struct Slide {
-    from: u8,
-    to: u8,
+    from_cents: i32,
+    to_key: u8,
+    to_cents: i32,
     /// The note actually sounding right now.
     active_note: u8,
     elapsed_ms: u32,
 }
 
 impl Slide {
-    fn new(from: u8, to: u8) -> Self {
+    fn new(from_key: u8, from_cents: i32, to_key: u8, to_cents: i32) -> Self {
         Self {
-            from,
-            to,
-            active_note: from,
+            from_cents,
+            to_key,
+            to_cents,
+            active_note: from_key,
             elapsed_ms: 0,
         }
     }
@@ -75,6 +83,9 @@ impl Glider {
             voice,
             params: GlideParams::INITIAL,
             slide: None,
+            current_cents: 0,
+            current_key: 0,
+            bend_in: 0.0,
         }
     }
 
@@ -92,8 +103,12 @@ impl Glider {
                 self.params.duration_ms = libm::roundf(value.clamp(0.0, 1.0) * 4000.0) as u32
             }
         }
-        if !self.params.enabled {
-            self.slide = None;
+        if !self.params.enabled
+            && let Some(slide) = self.slide.take()
+        {
+            // Snapping to the slide target keeps the pitch where it was going.
+            self.current_key = slide.to_key;
+            self.current_cents = slide.to_cents;
         }
     }
 
@@ -119,13 +134,39 @@ impl Glider {
         }
     }
 
-    fn handle_note_on(&mut self, transition: &NoteTransition) {
-        if !self.params.enabled {
-            return;
+    /// Starts a slide, or emits the microtonal offset directly when there is
+    /// nothing to slide from.
+    fn handle_note_on(&mut self, transition: &NoteTransition) -> OutputEvents {
+        let mut out = OutputEvents::new();
+        let to_cents = transition.note as i32 * 100 + transition.detune_cents as i32;
+        if self.params.enabled
+            && let Some(previous) = transition.previous_top
+        {
+            self.slide = Some(Slide::new(
+                previous,
+                self.current_cents,
+                transition.note,
+                to_cents,
+            ));
+        } else {
+            self.current_key = transition.note;
+            self.current_cents = to_cents;
+            let amount = self.static_amount();
+            if amount != 0.0 {
+                out.push(VoiceOutput::PitchBend {
+                    voice: self.voice,
+                    amount,
+                })
+                .ok();
+            }
         }
-        if let Some(from) = transition.previous_top {
-            self.slide = Some(Slide::new(from, transition.note));
-        }
+        out
+    }
+
+    /// The bend for the current note, with any incoming player bend added.
+    fn static_amount(&self) -> f32 {
+        let offset = (self.current_cents - self.current_key as i32 * 100) as f32 / 100.0;
+        (offset / self.bend_range() + self.bend_in).clamp(-1.0, 1.0)
     }
 
     /// Returns the messages needed to release the current slide.
@@ -134,17 +175,25 @@ impl Glider {
     /// otherwise the wire stays bent after the last note is released.
     fn handle_note_off(&mut self, transition: &NoteTransition) -> OutputEvents {
         let mut out = OutputEvents::new();
-        if !self.params.enabled {
-            return out;
-        }
-        if transition.was_top
+        if self.params.enabled
+            && transition.was_top
             && let Some(last_held) = transition.new_top
         {
-            self.slide = Some(Slide::new(transition.note, last_held));
-        } else if self.slide.take().is_some() {
+            self.slide = Some(Slide::new(
+                transition.note,
+                self.current_cents,
+                last_held,
+                last_held as i32 * 100,
+            ));
+            return out;
+        }
+        self.slide = None;
+        if !transition.any_held {
+            self.current_key = 0;
+            self.current_cents = 0;
             out.push(VoiceOutput::PitchBend {
                 voice: self.voice,
-                amount: 0.0,
+                amount: self.bend_in.clamp(-1.0, 1.0),
             })
             .ok();
         }
@@ -156,28 +205,30 @@ impl Glider {
         let bend_range = self.bend_range();
         let velocity = self.params.note_on_velocity;
         let voice = self.voice;
+        let bend_in = self.bend_in;
         let Some(slide) = self.slide.as_mut() else {
             return OutputEvents::new();
         };
         let mut messages = OutputEvents::new();
-        if slide.from == slide.to {
+        if slide.from_cents == slide.to_cents {
             return messages;
         }
 
-        let slide_range = slide.to as f32 - slide.from as f32;
-        let inter_note = slide.from as f32 + (slide_range * progress);
+        let span = (slide.to_cents - slide.from_cents) as f32;
+        let inter_cents = slide.from_cents as f32 + span * progress;
 
         let (new_active_note, req_ct) = {
-            let dest_ct = inter_note - slide.to as f32;
+            let dest_ct = (inter_cents - slide.to_key as f32 * 100.0) / 100.0;
             if dest_ct.abs() <= bend_range {
-                (slide.to, dest_ct)
+                (slide.to_key, dest_ct)
             } else {
-                let active_ct = inter_note - slide.active_note as f32;
+                let active_ct = (inter_cents - slide.active_note as f32 * 100.0) / 100.0;
                 if active_ct.abs() <= bend_range {
                     (slide.active_note, active_ct)
                 } else {
-                    let note = libm::roundf(inter_note) as u8;
-                    (note, inter_note - note as f32)
+                    let cents = libm::roundf(inter_cents / 100.0);
+                    let note = (cents as i32).clamp(0, 127) as u8;
+                    (note, (inter_cents - cents * 100.0) / 100.0)
                 }
             }
         };
@@ -205,7 +256,7 @@ impl Glider {
         messages
             .push(VoiceOutput::PitchBend {
                 voice,
-                amount: (req_ct / bend_range).clamp(-1.0, 1.0),
+                amount: (req_ct / bend_range + bend_in).clamp(-1.0, 1.0),
             })
             .ok();
         messages
@@ -220,7 +271,9 @@ impl Mutator for Glider {
             Input::Note(transition) => match transition.kind {
                 NoteKind::Press if transition.velocity > 0 => {
                     let pressed = *transition;
-                    self.handle_note_on(&pressed);
+                    for msg in self.handle_note_on(&pressed) {
+                        out.push(msg).ok();
+                    }
                 }
                 NoteKind::Release => {
                     let released = *transition;
@@ -232,7 +285,25 @@ impl Mutator for Glider {
             },
             Input::ControlUpdate { control, value, .. } => {
                 if GlideControl::for_slot(*control).is_some() {
+                    let had_slide = self.slide.is_some();
                     self.set_control(*control, *value);
+                    if had_slide && self.slide.is_none() {
+                        out.push(VoiceOutput::PitchBend {
+                            voice: self.voice,
+                            amount: self.static_amount(),
+                        })
+                        .ok();
+                    }
+                }
+            }
+            Input::PitchBend { value, .. } => {
+                self.bend_in = value.clamp(-1.0, 1.0);
+                if self.slide.is_none() {
+                    out.push(VoiceOutput::PitchBend {
+                        voice: self.voice,
+                        amount: self.static_amount(),
+                    })
+                    .ok();
                 }
             }
             _ => {}
@@ -258,12 +329,17 @@ impl Observable for Glider {}
 
 impl Timed for Glider {
     fn advance(&mut self, delta_ms: u32) -> Option<OutputEvents> {
-        let slide = self.slide.as_mut()?;
-        slide.elapsed_ms = slide.elapsed_ms.saturating_add(delta_ms);
         let duration = self.params.duration_ms.max(1);
-        let progress = (slide.elapsed_ms as f32 / duration as f32).clamp(0.0, 1.0);
+        let (elapsed, to_key, to_cents) = {
+            let slide = self.slide.as_mut()?;
+            slide.elapsed_ms = slide.elapsed_ms.saturating_add(delta_ms);
+            (slide.elapsed_ms, slide.to_key, slide.to_cents)
+        };
+        let progress = (elapsed as f32 / duration as f32).clamp(0.0, 1.0);
         let messages = self.emit(progress);
         if progress >= 1.0 {
+            self.current_key = to_key;
+            self.current_cents = to_cents;
             self.slide = None;
         }
         Some(messages)

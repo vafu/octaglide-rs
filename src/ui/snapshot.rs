@@ -20,6 +20,13 @@ fn stage(duration: Option<f32>, curve: Option<f32>) -> EnvelopeStageParams {
 pub fn model(snapshot: &ConsumerSnapshot) -> Option<UiModel> {
     match snapshot.kind {
         Kind::Noop => None,
+        Kind::Quantizer => snapshot.text.map(|text| {
+            UiModel::Quantizer(crate::ui::QuantizerUi {
+                root: text.root,
+                bank: text.bank,
+                scale: text.scale,
+            })
+        }),
         Kind::Octave => Some(UiModel::Octave(OctaveUi {
             shift: libm::roundf(snapshot.controls[0].unwrap_or(0.5).clamp(0.0, 1.0) * 84.0) as i8
                 - 48,

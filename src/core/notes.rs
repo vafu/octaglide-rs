@@ -73,6 +73,8 @@ pub struct NoteTransition {
     pub voice: VoiceId,
     pub kind: NoteKind,
     pub note: u8,
+    /// Microtonal residue after `note`, in cents.
+    pub detune_cents: i16,
     pub velocity: u8,
     /// Held note below this one before the press, if any.
     pub previous_top: Option<u8>,

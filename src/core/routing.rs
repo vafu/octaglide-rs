@@ -6,7 +6,7 @@
 //! means the controller passes the message through raw.
 
 use super::SLOT_COUNT;
-use super::consumers::{Glider, ModLaneConsumer, Mutator, Noop, Octave};
+use super::consumers::{Glider, ModLaneConsumer, Mutator, Noop, Octave, Quantizer};
 
 /// The MIDI CC owned by each modulation lane.
 pub const LANE_CC: [u8; 4] = [1, 2, 3, 4];
@@ -24,6 +24,7 @@ pub const fn lane_cc(lane: u8) -> Option<u8> {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
     Noop,
+    Quantizer,
     Octave,
     Glider,
     ModLane { lane: u8 },
@@ -36,6 +37,7 @@ impl Kind {
     pub const fn accepts_notes(self) -> bool {
         match self {
             Self::Noop => <Noop as Mutator>::ACCEPTS_NOTES,
+            Self::Quantizer => <Quantizer as Mutator>::ACCEPTS_NOTES,
             Self::Octave => <Octave as Mutator>::ACCEPTS_NOTES,
             Self::Glider => <Glider as Mutator>::ACCEPTS_NOTES,
             Self::ModLane { .. } => <ModLaneConsumer as Mutator>::ACCEPTS_NOTES,
@@ -49,6 +51,7 @@ impl Kind {
     pub const fn owned_ccs(self) -> &'static [u8] {
         match self {
             Self::Noop => <Noop as Mutator>::OWNED_CCS,
+            Self::Quantizer => <Quantizer as Mutator>::OWNED_CCS,
             Self::Octave => <Octave as Mutator>::OWNED_CCS,
             Self::Glider => <Glider as Mutator>::OWNED_CCS,
             Self::ModLane { lane } => ModLaneConsumer::owned_ccs_for(lane),
@@ -58,8 +61,8 @@ impl Kind {
 
 /// The single patch declaration: slots 4/5 voicing, 8-11 modulation lanes.
 pub const PATCH: [Kind; SLOT_COUNT as usize] = [
-    // 0-3 Sequencing (empty)
-    Kind::Noop,
+    // 0-3 Sequencing
+    Kind::Quantizer,
     Kind::Noop,
     Kind::Noop,
     Kind::Noop,

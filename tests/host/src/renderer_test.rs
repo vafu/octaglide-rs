@@ -160,3 +160,24 @@ fn out_of_bounds_drawing_is_ignored() {
     assert!(display.lit_pixels() > 0);
     assert_eq!(display.pixels.len(), 128 * 64);
 }
+
+#[test]
+fn quantizer_snapshot_draws_its_readout() {
+    let snapshot = DisplaySnapshot {
+        track: 0,
+        voice: 0,
+        section: crate::ui::Section::Sequencing,
+        lane: 0,
+        usb_connected: true,
+        model: Some(UiModel::Quantizer(crate::ui::QuantizerUi {
+            root: "C",
+            bank: "Harmonic Minor",
+            scale: crate::core::FixedName::new("Phrygian Dominant"),
+        })),
+        playhead: None,
+        lanes: [None; crate::core::LANE_COUNT],
+    };
+    let mut display = TestDisplay::new();
+    draw_snapshot(&mut display, &snapshot).expect("quantizer readout draws");
+    assert!(display.lit_pixels() > 0);
+}

@@ -10,6 +10,7 @@ fn snapshot(controls: [Option<f32>; 8]) -> crate::core::ConsumerSnapshot {
         controls,
         modes: [0, 0],
         mode_counts: [3, 0],
+        text: None,
     }
 }
 
@@ -665,4 +666,23 @@ fn playhead_maps_lfo_phase_onto_the_plot() {
         .expect("LFO has a playhead");
     assert!((head.x - 0.25).abs() < f32::EPSILON);
     assert!((0.0..=1.0).contains(&head.y));
+}
+
+#[test]
+fn snapshot_maps_quantizer_text_to_its_model() {
+    let mut snap = snapshot([None; 8]);
+    snap.kind = crate::core::Kind::Quantizer;
+    snap.text = Some(crate::core::QuantizerText {
+        root: "C",
+        bank: "Harmonic Minor",
+        scale: crate::core::FixedName::new("Phrygian Dominant"),
+    });
+
+    let model = crate::ui::snapshot::model_for_tests(&snap).expect("quantizer model");
+    let crate::ui::UiModel::Quantizer(quantizer) = model else {
+        panic!("expected a quantizer model");
+    };
+    assert_eq!(quantizer.root, "C");
+    assert_eq!(quantizer.bank, "Harmonic Minor");
+    assert_eq!(quantizer.scale.as_str(), "Phrygian Dominant");
 }

@@ -55,6 +55,7 @@ impl MidiController {
                         NoteKind::Press
                     },
                     note: *note,
+                    detune_cents: 0,
                     velocity: *velocity,
                     previous_top: None,
                     was_top: false,
@@ -65,6 +66,7 @@ impl MidiController {
                     voice,
                     kind: NoteKind::Release,
                     note: *note,
+                    detune_cents: 0,
                     velocity: *velocity,
                     previous_top: None,
                     was_top: false,
@@ -77,6 +79,10 @@ impl MidiController {
                     voice,
                     cc: *control,
                     value: *value as f32 / 127.0,
+                },
+                ChannelVoiceMsg::PitchBend { bend } => Input::PitchBend {
+                    voice,
+                    value: (*bend as f32 - 8192.0) / 8191.0,
                 },
                 // LSB halves and semantic CC variants stay raw for now.
                 _ => return None,

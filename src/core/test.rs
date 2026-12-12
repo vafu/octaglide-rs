@@ -31,6 +31,7 @@ fn press(voice: VoiceId, note: u8) -> Input {
         voice,
         kind: NoteKind::Press,
         note,
+        detune_cents: 0,
         velocity: 100,
         previous_top: None,
         was_top: false,
@@ -44,6 +45,7 @@ fn release(voice: VoiceId, note: u8, new_top: Option<u8>) -> Input {
         voice,
         kind: NoteKind::Release,
         note,
+        detune_cents: 0,
         velocity: 0,
         previous_top: None,
         was_top: true,
@@ -441,7 +443,7 @@ fn mode(voice: VoiceId, slot: u8, index: u8) -> Input {
 fn routes_list_note_slots_in_order_and_lane_ccs() {
     assert_eq!(
         &super::ROUTES.note[..super::ROUTES.note_len as usize],
-        &[4, 5, 8, 9, 10, 11]
+        &[0, 4, 5, 8, 9, 10, 11]
     );
     for cc in 1u8..=4 {
         assert_eq!(
@@ -462,6 +464,7 @@ fn octave_rewrites_the_whole_transition_for_later_stages() {
         voice: VoiceId(0),
         kind: NoteKind::Release,
         note: 60,
+        detune_cents: 0,
         velocity: 0,
         previous_top: None,
         was_top: true,
@@ -660,7 +663,8 @@ fn patch_descriptor_matches_routes() {
     assert_eq!(super::PATCH[8].owned_ccs(), &[super::LANE_CC[0]]);
     assert_eq!(super::PATCH[11].owned_ccs(), &[super::LANE_CC[3]]);
     assert!(super::PATCH[4].accepts_notes());
-    assert!(!super::PATCH[0].accepts_notes());
+    assert_eq!(super::PATCH[0], super::Kind::Quantizer);
+    assert!(super::PATCH[0].accepts_notes());
 }
 
 #[test]
@@ -807,4 +811,184 @@ fn core_status_lane_summary_reflects_running_lane() {
     assert!(status.lanes[1].is_some(), "MOD2 LFO should be running");
     assert!(status.lanes[2].is_none(), "MOD3 envelope waits for a note");
     assert!(status.lanes[3].is_none(), "MOD4 envelope waits for a note");
+}
+
+fn detuned_press(voice: VoiceId, note: u8, detune_cents: i16, previous_top: Option<u8>) -> Input {
+    Input::Note(NoteTransition {
+        voice,
+        kind: NoteKind::Press,
+        note,
+        detune_cents,
+        velocity: 100,
+        previous_top,
+        was_top: false,
+        new_top: None,
+        any_held: true,
+    })
+}
+
+fn bend_of(events: &super::OutputEvents) -> Option<f32> {
+    events.iter().find_map(|msg| match msg {
+        VoiceOutput::PitchBend { amount, .. } => Some(*amount),
+        _ => None,
+    })
+}
+
+#[test]
+fn quantizer_declares_root_scale_and_bank_addresses() {
+    let mut quantizer = super::consumers::Quantizer::new();
+    assert_eq!(quantizer.control_slot_value(3), Some(0.0));
+    assert_eq!(quantizer.control_slot_value(2), Some(0.0));
+    assert_eq!(quantizer.control_slot_value(6), Some(0.0));
+    assert!(quantizer.control_slot_value(0).is_none());
+
+    // Endpoints select the first and last choice exactly.
+    quantizer.set_control(3, 1.0);
+    assert_eq!(quantizer.control_slot_value(3), Some(1.0));
+    quantizer.set_control(6, 1.0);
+    assert_eq!(quantizer.control_slot_value(6), Some(1.0));
+    quantizer.set_control(2, 1.0);
+    assert_eq!(quantizer.control_slot_value(2), Some(1.0));
+}
+
+#[test]
+fn quantizer_control_indices_round_trip() {
+    let mut quantizer = super::consumers::Quantizer::new();
+    for index in 0..12u8 {
+        let value = index as f32 / 11.0;
+        quantizer.set_control(3, value);
+        assert!((quantizer.control_slot_value(3).unwrap() - value).abs() < 1e-6);
+    }
+    for index in 0..super::scales::BANK_COUNT as u8 {
+        let value = index as f32 / (super::scales::BANK_COUNT as u8 - 1) as f32;
+        quantizer.set_control(6, value);
+        assert!((quantizer.control_slot_value(6).unwrap() - value).abs() < 1e-6);
+    }
+    for index in 0..7u8 {
+        let value = index as f32 / 6.0;
+        quantizer.set_control(2, value);
+        assert!((quantizer.control_slot_value(2).unwrap() - value).abs() < 1e-6);
+    }
+}
+
+#[test]
+fn quantizer_refresh_resolves_the_selected_slot() {
+    let library = super::scales::ScaleLibrary::builtin();
+    let mut quantizer = super::consumers::Quantizer::new();
+    quantizer.set_control(6, 1.0); // last bank: User
+    quantizer.set_control(2, 1.0); // last slot
+    quantizer.set_control(3, 1.0); // root B
+    quantizer.refresh(&library);
+
+    let text = quantizer.text();
+    assert_eq!(text.bank, "User");
+    assert_eq!(text.scale.as_str(), "User 7");
+    assert_eq!(text.root, "B");
+}
+
+#[test]
+fn quantizer_rewrites_the_whole_transition() {
+    let library = super::scales::ScaleLibrary::builtin();
+    let mut quantizer = super::consumers::Quantizer::new();
+    quantizer.refresh(&library);
+
+    let mut input = Input::Note(NoteTransition {
+        voice: VoiceId(0),
+        kind: NoteKind::Press,
+        note: 61,
+        detune_cents: 0,
+        velocity: 100,
+        previous_top: Some(63),
+        was_top: false,
+        new_top: Some(63),
+        any_held: true,
+    });
+    let mut out = super::OutputEvents::new();
+    quantizer.mutate(&mut input, &mut out);
+
+    let Input::Note(transition) = input else {
+        panic!("expected a note");
+    };
+    assert_eq!(transition.note, 60, "C# snaps down to C");
+    assert_eq!(transition.detune_cents, 0, "built-in scales are 12-TET");
+    assert_eq!(transition.previous_top, Some(62), "D# snaps down to D");
+    assert_eq!(transition.new_top, Some(62));
+}
+
+#[test]
+fn quantizer_runs_first_in_the_note_pipeline() {
+    let _guard = TEST_NOTES.lock().unwrap();
+    let (output, mut receiver) = voice_outputs();
+    let mut core = super::Core::new(output);
+    block_on(core.process(press(VoiceId(0), 61)));
+
+    let mut emitted = None;
+    while let Ok(msg) = receiver.try_recv() {
+        if let OutputMessage::Semantic(VoiceOutput::NoteOn { note, .. }) = msg {
+            emitted = Some(note);
+        }
+    }
+    assert_eq!(
+        emitted,
+        Some(60),
+        "the quantizer runs before the note is emitted"
+    );
+}
+
+#[test]
+fn glider_applies_detune_without_glide() {
+    let mut glider = super::consumers::Glider::new(VoiceId(0));
+    glider.set_control(0, 0.0); // glide disabled
+    let mut out = super::OutputEvents::new();
+    glider.mutate(&mut detuned_press(VoiceId(0), 60, 50, None), &mut out);
+
+    // Default bend range is 2 semitones, so 50 cents is a quarter of it.
+    let bend = bend_of(&out).expect("detune emits a bend");
+    assert!((bend - 0.25).abs() < 1e-6, "detune bend was {bend}");
+}
+
+#[test]
+fn glider_adds_incoming_pitch_bend_to_the_detune() {
+    let mut glider = super::consumers::Glider::new(VoiceId(0));
+    glider.set_control(0, 0.0);
+    let mut out = super::OutputEvents::new();
+    glider.mutate(&mut detuned_press(VoiceId(0), 60, 50, None), &mut out);
+
+    let mut input = Input::PitchBend {
+        voice: VoiceId(0),
+        value: 0.5,
+    };
+    let mut out = super::OutputEvents::new();
+    glider.mutate(&mut input, &mut out);
+
+    let bend = bend_of(&out).expect("pitch bend responds");
+    assert!((bend - 0.75).abs() < 1e-6, "detune plus wheel was {bend}");
+}
+
+#[test]
+fn glider_slide_ends_on_the_detuned_target() {
+    let mut glider = super::consumers::Glider::new(VoiceId(0));
+    glider.set_control(0, 1.0); // glide enabled
+    glider.set_control(3, 0.0); // shortest duration
+    let mut out = super::OutputEvents::new();
+    glider.mutate(&mut detuned_press(VoiceId(0), 60, 0, None), &mut out);
+
+    let mut out = super::OutputEvents::new();
+    glider.mutate(&mut detuned_press(VoiceId(0), 62, 50, Some(60)), &mut out);
+    let events = glider.advance(10).expect("slide is running");
+
+    let bend = bend_of(&events).expect("slide emits a bend");
+    assert!((bend - 0.25).abs() < 1e-6, "slide endpoint was {bend}");
+}
+
+#[test]
+fn glider_release_clears_the_detune_bend() {
+    let mut glider = super::consumers::Glider::new(VoiceId(0));
+    glider.set_control(0, 0.0);
+    let mut out = super::OutputEvents::new();
+    glider.mutate(&mut detuned_press(VoiceId(0), 60, 50, None), &mut out);
+
+    let mut out = super::OutputEvents::new();
+    glider.mutate(&mut release(VoiceId(0), 60, None), &mut out);
+    assert_eq!(bend_of(&out), Some(0.0), "release restores the bend");
 }

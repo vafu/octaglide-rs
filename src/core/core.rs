@@ -2,8 +2,9 @@ use heapless::Vec;
 
 use crate::output::{OutputMessage, OutputSender};
 
-use super::consumers::{Glider, ModLaneConsumer, Noop, Octave, SlotConsumer};
+use super::consumers::{Glider, ModLaneConsumer, Noop, Octave, Quantizer, SlotConsumer};
 use super::routing::{Kind, PATCH, ROUTES};
+use super::scales::ScaleLibrary;
 use super::{
     Core, HeldNotes, Input, MAX_VOICES, NoteKind, NoteTransition, OutputEvents, Slot, Voice,
     VoiceId,
@@ -25,7 +26,15 @@ impl Core {
                 })
                 .unwrap();
         }
-        Core { voices, output }
+        let scales = ScaleLibrary::builtin();
+        for voice in voices.iter_mut() {
+            voice.refresh_all_scales(&scales);
+        }
+        Core {
+            voices,
+            output,
+            scales,
+        }
     }
 
     pub async fn process(&mut self, input: Input) -> super::Routed {
@@ -52,10 +61,26 @@ impl Core {
                 super::Routed::Handled
             }
             Input::ControlUpdate { voice, slot, .. } | Input::ModeSet { voice, slot, .. } => {
-                let Some(target) = self.voice_mut(voice) else {
-                    return super::Routed::Unhandled;
+                let outputs = {
+                    let Core { voices, scales, .. } = self;
+                    let Some(target) = voices.get_mut(voice.0 as usize) else {
+                        return super::Routed::Unhandled;
+                    };
+                    let outputs = target.process_addressed(slot, input);
+                    target.refresh_scales(scales, slot);
+                    outputs
                 };
-                let outputs = target.process_addressed(slot, input);
+                self.emit(outputs).await;
+                super::Routed::Handled
+            }
+            Input::PitchBend { voice, .. } => {
+                let outputs = {
+                    let Core { voices, .. } = self;
+                    let Some(target) = voices.get_mut(voice.0 as usize) else {
+                        return super::Routed::Unhandled;
+                    };
+                    target.process_pitch_bend(&ROUTES, input)
+                };
                 self.emit(outputs).await;
                 super::Routed::Handled
             }
@@ -118,6 +143,7 @@ impl Core {
 fn consumer_for(kind: Kind, id: VoiceId) -> SlotConsumer {
     match kind {
         Kind::Noop => SlotConsumer::Noop(Noop),
+        Kind::Quantizer => SlotConsumer::Quantizer(Quantizer::new()),
         Kind::Octave => SlotConsumer::Octave(Octave::new()),
         Kind::Glider => SlotConsumer::Glider(Glider::new(id)),
         // The lane itself knows which shape it starts in.

@@ -4,7 +4,7 @@ title: Implement quantizer mode
 status: To Do
 assignee: []
 created_date: '2025-11-19 16:51'
-updated_date: '2026-03-04 07:45'
+updated_date: '2026-12-12 15:20'
 labels:
   - quantizer
   - feature
@@ -24,9 +24,9 @@ This is foundational for advanced chord mode functionality where chord qualities
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 User can select scale type (major, minor, modes, etc.)
-- [ ] #2 User can select root note
-- [ ] #3 Input notes quantized to nearest scale degree
+- [x] #1 User can select scale type (major, minor, modes, etc.)
+- [x] #2 User can select root note
+- [x] #3 Input notes quantized to nearest scale degree
 - [ ] #4 Quantization rules available for chord mode to use
-- [ ] #5 Scale selection controllable via parameter system
+- [x] #5 Scale selection controllable via parameter system
 <!-- AC:END -->
