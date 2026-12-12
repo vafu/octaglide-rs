@@ -22,6 +22,7 @@ pub use self::lane::{LaneMode, ModLaneConsumer};
 pub use self::noop::Noop;
 pub use self::octave::Octave;
 
+/// One address per physical control: four sliders times two banks.
 pub const CONTROL_SLOTS: usize = 8;
 
 /// Behaviour shared by every addressable occupant.

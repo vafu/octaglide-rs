@@ -14,7 +14,7 @@ use self::calc::{Level, StageSel};
 
 const CC_TO_MS: u32 = 16;
 
-/// Parameter slots 0..=6. Slot 7 (trigger) belongs to the lane.
+/// Parameters, addressed by physical control.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EnvelopeControl {
     ReleaseDuration,
@@ -27,15 +27,19 @@ pub enum EnvelopeControl {
 }
 
 impl EnvelopeControl {
+    /// Addresses 0..=3 are the sliders right to left (release, sustain, decay,
+    /// attack); 4..=7 are the same strips with the encoder held. The alternate
+    /// bank reuses release/decay/attack for their curves and leaves sustain at
+    /// its level, so address 5 is the sustain alias of address 1.
     const MAP: [Option<EnvelopeControl>; crate::core::CONTROL_SLOTS] = [
-        Some(EnvelopeControl::ReleaseDuration),
-        Some(EnvelopeControl::Sustain),
-        Some(EnvelopeControl::DecayDuration),
-        Some(EnvelopeControl::AttackDuration),
-        Some(EnvelopeControl::ReleaseCurve),
-        Some(EnvelopeControl::DecayCurve),
-        Some(EnvelopeControl::AttackCurve),
-        None,
+        Some(EnvelopeControl::ReleaseDuration), // 0 (rightmost)
+        Some(EnvelopeControl::Sustain),         // 1
+        Some(EnvelopeControl::DecayDuration),   // 2
+        Some(EnvelopeControl::AttackDuration),  // 3 (leftmost)
+        Some(EnvelopeControl::ReleaseCurve),    // 4
+        Some(EnvelopeControl::Sustain),         // 5 (sustain alias)
+        Some(EnvelopeControl::DecayCurve),      // 6
+        Some(EnvelopeControl::AttackCurve),     // 7
     ];
 
     fn for_slot(slot: u8) -> Option<Self> {

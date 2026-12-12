@@ -120,13 +120,10 @@ impl Controller {
                 if self.encoder_held {
                     self.encoder_used = true;
                 }
-                let mode = snapshot.as_ref().map_or(0, |snapshot| snapshot.modes[0]);
-                let Some(slot) = control_slot(slot_index, alternate, mode) else {
-                    return updates;
-                };
-                let target = snapshot
-                    .as_ref()
-                    .and_then(|snapshot| snapshot.controls.get(slot as usize).copied().flatten());
+                let control = slider_address(slot_index, alternate);
+                let target = snapshot.as_ref().and_then(|snapshot| {
+                    snapshot.controls.get(control as usize).copied().flatten()
+                });
                 if !self.accept_slider(slot_index, alternate, value, target) {
                     return updates;
                 }
@@ -134,7 +131,7 @@ impl Controller {
                     .push(Input::ControlUpdate {
                         voice: self.selected.voice,
                         slot: self.selected.slot(),
-                        control: slot,
+                        control,
                         value: value as f32 / u16::MAX as f32,
                     })
                     .ok();
@@ -305,37 +302,12 @@ impl Controller {
     }
 }
 
-/// Maps a physical slider to a control slot for the current mode.
+/// Physical control address of one slider in one bank.
 ///
-/// Envelope modes (0..=2): sliders are Release, Sustain, Decay, Attack; the
-/// alternate bank reuses Release/Decay/Attack for their curves.
-///
-/// LFO mode (3): left to right the sliders are Speed, Shape, (reserved), Depth;
-/// the alternate bank is Speed×, Phase, (reserved), Offset. Slider index 3 is
-/// the leftmost strip, so the physical order is reversed from the index order.
-fn control_slot(index: usize, alternate: bool, mode: u8) -> Option<u8> {
-    const LFO_MODE: u8 = 3;
-    if mode == LFO_MODE {
-        return match (index, alternate) {
-            (3, false) => Some(0), // Speed (leftmost)
-            (2, false) => Some(1), // Shape
-            (1, false) => None,    // reserved
-            (0, false) => Some(3), // Depth (rightmost)
-            (3, true) => Some(4),  // Speed×
-            (2, true) => Some(5),  // Phase
-            (1, true) => None,     // reserved
-            (0, true) => Some(7),  // Offset
-            _ => None,
-        };
-    }
-    if !alternate {
-        return Some(index as u8);
-    }
-    match index {
-        0 => Some(4),
-        1 => Some(1),
-        2 => Some(5),
-        3 => Some(6),
-        _ => None,
-    }
+/// Addresses are a hardware fact, not a consumer parameter: `0..=3` are the
+/// four slider strips right to left (P24..P27) and `4..=7` are the same
+/// strips with the encoder held. Each consumer declares what its addresses
+/// mean, so the UI never needs to know a consumer's layout or mode.
+const fn slider_address(index: usize, alternate: bool) -> u8 {
+    index as u8 + if alternate { 4 } else { 0 }
 }

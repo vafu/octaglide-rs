@@ -1,12 +1,13 @@
 //! LFO shape: a free-running bipolar oscillator.
 //!
-//! The shape is bipolar around the mid rail: `level = clamp(0.5 + depth*wave
-//! + offset, 0, 1)`. Depth scales amplitude up to ±0.5, and the function
-//! offset shifts the whole wave vertically (rectified by the clamp).
+//! The shape is bipolar around the mid rail:
+//! `level = clamp(0.5 + depth*wave + offset, 0, 1)`. Depth scales amplitude
+//! up to ±0.5, and the function offset shifts the whole wave vertically
+//! (rectified by the clamp).
 
 use crate::core::{Activity, Controllable, Modulation, Observable};
 
-/// Parameter slots. Slots 2 and 6 are reserved (no-op) for now.
+/// Parameters, addressed by physical control.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum LfoControl {
     Speed,
@@ -18,15 +19,17 @@ pub enum LfoControl {
 }
 
 impl LfoControl {
+    /// Addresses 0..=3 are the sliders right to left; 4..=7 are the same
+    /// strips with the encoder held. Addresses 1 and 5 are reserved.
     const MAP: [Option<LfoControl>; crate::core::CONTROL_SLOTS] = [
-        Some(LfoControl::Speed),     // 0
-        Some(LfoControl::Shape),     // 1
-        None,                        // 2 (reserved)
-        Some(LfoControl::Depth),     // 3
-        Some(LfoControl::SpeedMult), // 4
-        Some(LfoControl::Phase),     // 5
-        None,                        // 6 (reserved)
-        Some(LfoControl::Offset),    // 7
+        Some(LfoControl::Depth),     // 0 (rightmost)
+        None,                        // 1 (reserved)
+        Some(LfoControl::Shape),     // 2
+        Some(LfoControl::Speed),     // 3 (leftmost)
+        Some(LfoControl::Offset),    // 4
+        None,                        // 5 (reserved)
+        Some(LfoControl::Phase),     // 6
+        Some(LfoControl::SpeedMult), // 7
     ];
 
     fn for_slot(slot: u8) -> Option<Self> {

@@ -399,27 +399,46 @@ fn slider_pickup_uses_previous_physical_position() {
 }
 
 #[test]
-fn alternate_slider_bank_maps_decay_and_attack_curves() {
+fn alternate_slider_bank_addresses_the_second_bank() {
     let mut ui = controller();
     let _ = ui.handle(UiEvent::EncoderClick { pressed: true }, None);
-    let target = snapshot([None, None, None, None, None, Some(0.5), Some(0.5), None]);
+    let target = snapshot([None, None, None, None, None, None, Some(0.5), Some(0.5)]);
 
+    // Slider 2 and 3 in the alternate bank are addresses 6 and 7.
     let decay = ui.handle(UiEvent::Slider { index: 2, value: 0 }, Some(target));
     assert!(matches!(
         decay.first(),
-        Some(crate::core::Input::ControlUpdate { control: 5, .. })
+        Some(crate::core::Input::ControlUpdate { control: 6, .. })
     ));
 
     let attack = ui.handle(UiEvent::Slider { index: 3, value: 0 }, Some(target));
     assert!(matches!(
         attack.first(),
-        Some(crate::core::Input::ControlUpdate { control: 6, .. })
+        Some(crate::core::Input::ControlUpdate { control: 7, .. })
     ));
 
-    let sustain = ui.handle(UiEvent::Slider { index: 1, value: 0 }, Some(target));
+    // Address 5 is an ordinary address too; whether it aliases a parameter is
+    // the consumer's business. With no target it bypasses pickup.
+    let alias = ui.handle(
+        UiEvent::Slider { index: 1, value: 0 },
+        Some(snapshot([None; 8])),
+    );
     assert!(matches!(
-        sustain.first(),
-        Some(crate::core::Input::ControlUpdate { control: 1, .. })
+        alias.first(),
+        Some(crate::core::Input::ControlUpdate { control: 5, .. })
+    ));
+}
+
+#[test]
+fn slider_addresses_do_not_depend_on_consumer_mode() {
+    let mut ui = controller();
+    // Main mode 3 is the LFO shape. The UI must not remap sliders for it:
+    // slider 2 in the normal bank is address 2 whatever the mode is.
+    let snap = snapshot_with_mode(3, 5);
+    let update = ui.handle(UiEvent::Slider { index: 2, value: 0 }, Some(snap));
+    assert!(matches!(
+        update.first(),
+        Some(crate::core::Input::ControlUpdate { control: 2, .. })
     ));
 }
 
@@ -569,6 +588,70 @@ fn snapshot_maps_main_mode_three_to_lfo() {
     };
     assert_eq!(mod_trigger.name, "LFO");
     assert!(matches!(mod_trigger.shape, crate::ui::ShapeUi::Lfo(_)));
+}
+
+#[test]
+fn lfo_model_reads_parameters_by_physical_address() {
+    let mut snap = snapshot_with_mode(3, 5);
+    snap.kind = crate::core::Kind::ModLane { lane: 0 };
+    let norm = |value: f32| Some(value / 127.0);
+    // Addresses: 0 depth, 2 shape, 3 speed, 4 offset, 6 phase, 7 speed×.
+    snap.controls = [
+        norm(127.0),
+        None,
+        norm(64.0),
+        norm(32.0),
+        norm(16.0),
+        None,
+        norm(96.0),
+        norm(48.0),
+    ];
+    let model = crate::ui::snapshot::model_for_tests(&snap).unwrap();
+    let crate::ui::UiModel::ModTrigger(mod_trigger) = model else {
+        panic!("expected a modulation lane model");
+    };
+    let crate::ui::ShapeUi::Lfo(params) = mod_trigger.shape else {
+        panic!("expected an LFO shape");
+    };
+    assert_eq!(params.depth, 127);
+    assert_eq!(params.shape, 64);
+    assert_eq!(params.speed, 32);
+    assert_eq!(params.offset, 16);
+    assert_eq!(params.phase, 96);
+    assert_eq!(params.speed_mult, 48);
+}
+
+#[test]
+fn envelope_model_reads_curves_by_physical_address() {
+    let mut snap = snapshot_with_mode(0, 5);
+    snap.kind = crate::core::Kind::ModLane { lane: 0 };
+    let norm = |value: f32| Some(value / 127.0);
+    // Addresses: 0 release, 1 sustain, 2 decay, 3 attack, 4 release curve,
+    // 6 decay curve, 7 attack curve.
+    snap.controls = [
+        norm(0.0),
+        norm(1.0),
+        norm(2.0),
+        norm(3.0),
+        norm(4.0),
+        None,
+        norm(6.0),
+        norm(7.0),
+    ];
+    let model = crate::ui::snapshot::model_for_tests(&snap).unwrap();
+    let crate::ui::UiModel::ModTrigger(mod_trigger) = model else {
+        panic!("expected a modulation lane model");
+    };
+    let crate::ui::ShapeUi::Envelope(params) = mod_trigger.shape else {
+        panic!("expected an envelope shape");
+    };
+    assert_eq!(params.release.duration, 0);
+    assert_eq!(params.sustain, 1);
+    assert_eq!(params.decay.duration, 2);
+    assert_eq!(params.attack.duration, 3);
+    assert_eq!(params.release.curve, 4);
+    assert_eq!(params.decay.curve, 6);
+    assert_eq!(params.attack.curve, 7);
 }
 
 #[test]

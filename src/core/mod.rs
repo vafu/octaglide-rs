@@ -89,6 +89,7 @@ pub enum Input {
     ControlUpdate {
         voice: VoiceId,
         slot: Slot,
+        /// Physical control address: slider index plus bank, `0..=7`.
         control: u8,
         value: f32,
     },
@@ -134,6 +135,7 @@ pub const LANE_COUNT: usize = 4;
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ConsumerSnapshot {
     pub kind: Kind,
+    /// Current value of each physical control address, `0..CONTROL_SLOTS`.
     pub controls: [Option<f32>; CONTROL_SLOTS],
     /// Selected index on [Main, Secondary].
     pub modes: [u8; 2],

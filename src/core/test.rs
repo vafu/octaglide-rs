@@ -269,25 +269,28 @@ fn control_map_round_trips_every_declared_slot() {
     octave.set_control(0, 0.0);
     assert_eq!(octave.control_slot_value(0), Some(0.0));
 
-    // The envelope shape declares slots 0..=6; slot 7 is the LFO's offset.
+    // The envelope shape declares all eight physical addresses; address 5 is
+    // the sustain alias, because the alternate bank leaves sustain at its
+    // level instead of editing a curve.
     let lane = ModLaneConsumer::envelope(VoiceId(0), 0);
-    for slot in 0..7 {
+    for slot in 0..8 {
         assert!(
             lane.control_slot_value(slot).is_some(),
-            "envelope declares slots 0..=6"
+            "envelope declares addresses 0..=7"
         );
     }
-    assert!(
-        lane.control_slot_value(7).is_none(),
-        "envelope leaves slot 7 free"
+    assert_eq!(
+        lane.control_slot_value(5),
+        lane.control_slot_value(1),
+        "address 5 is the sustain alias"
     );
 }
 
 #[test]
 fn every_declared_control_round_trips() {
     let mut lane = ModLaneConsumer::envelope(VoiceId(0), 0);
-    // Envelope slots 0..=6 are continuous settings.
-    for slot in 0..7 {
+    // Every envelope address is a continuous setting.
+    for slot in 0..8 {
         lane.set_control(slot, 0.25);
         let read = lane.control_slot_value(slot).unwrap();
         assert!(
@@ -295,9 +298,10 @@ fn every_declared_control_round_trips() {
             "slot {slot} round-tripped to {read}"
         );
     }
-    // Switch to the LFO (mode 3) and round-trip its declared slots (0,1,3,4,5,7).
+    // Switch to the LFO (mode 3) and round-trip its declared addresses
+    // (0 depth, 2 shape, 3 speed, 4 offset, 6 phase, 7 speed×).
     lane.set_mode(super::ModeAxis::Main, 3);
-    for slot in [0u8, 1, 3, 4, 5, 7] {
+    for slot in [0u8, 2, 3, 4, 6, 7] {
         lane.set_control(slot, 0.25);
         let read = lane.control_slot_value(slot).unwrap();
         assert!(
@@ -306,12 +310,12 @@ fn every_declared_control_round_trips() {
         );
     }
     assert!(
-        lane.control_slot_value(2).is_none(),
-        "LFO slot 2 is reserved"
+        lane.control_slot_value(1).is_none(),
+        "LFO address 1 is reserved"
     );
     assert!(
-        lane.control_slot_value(6).is_none(),
-        "LFO slot 6 is reserved"
+        lane.control_slot_value(5).is_none(),
+        "LFO address 5 is reserved"
     );
 
     let mut glider = super::consumers::Glider::new(VoiceId(0));
@@ -359,7 +363,7 @@ fn lfo_mode_free_runs_bipolar_around_mid() {
     assert_eq!(lane.mode_index(super::ModeAxis::Main), 3);
 
     // Full depth, mid offset: output must cross the middle in both directions.
-    lane.set_control(3, 1.0); // depth
+    lane.set_control(0, 1.0); // depth
     let mut min = f32::MAX;
     let mut max = f32::MIN;
     for _ in 0..400 {
@@ -486,7 +490,7 @@ fn lane_cc_drives_lfo_depth_and_is_consumed() {
     let mut out = super::OutputEvents::new();
     lane.mutate(&mut input, &mut out);
     assert!(out.is_empty(), "a non-passthrough lane CC is consumed");
-    let depth = lane.control_slot_value(3).unwrap();
+    let depth = lane.control_slot_value(0).unwrap();
     assert!((depth - 0.75).abs() < 0.02, "LFO depth got {depth}");
 }
 

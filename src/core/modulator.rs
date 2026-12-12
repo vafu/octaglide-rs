@@ -80,12 +80,16 @@ impl Trigger {
 /// with modes.
 #[enum_dispatch]
 pub trait Controllable {
-    /// Current normalized value of a control slot, if the slot is declared.
+    /// Current normalized value at a physical control address, if declared.
+    ///
+    /// Addresses are the hardware's, not a parameter index: `0..=3` are the
+    /// four sliders right to left, `4..=7` the same with the encoder held.
+    /// Which parameter an address drives is the consumer's business.
     fn control_slot_value(&self, _control: u8) -> Option<f32> {
         None
     }
 
-    /// Applies a normalized control value. Undeclared slots are ignored.
+    /// Applies a normalized control value. Undeclared addresses are ignored.
     fn set_control(&mut self, _control: u8, _value: f32) {}
 }
 
