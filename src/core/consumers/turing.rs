@@ -58,6 +58,7 @@ pub struct TuringState {
     pub length: u8,
     pub span: u8,
     pub bottom: u8,
+    pub lock: u8,
     pub history: [u8; HISTORY_LEN],
     pub history_len: u8,
 }
@@ -120,6 +121,7 @@ impl Turing {
             length: self.length(),
             span: self.window.span,
             bottom: self.window.bottom,
+            lock: self.lock,
             history: self.history,
             history_len: self.history_len,
         }

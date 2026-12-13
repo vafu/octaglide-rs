@@ -710,6 +710,7 @@ fn snapshot_maps_turing_cv_history() {
         length: 8,
         span: 127,
         bottom: 0,
+        lock: 127,
         history,
         history_len: 2,
     });
@@ -740,6 +741,8 @@ fn turing_plot_puts_the_newest_sample_on_the_left() {
         history_len: 2,
         bottom: 0,
         span: 127,
+        lock: 127,
+        length: 8,
     });
 
     assert!((shape.level_at(0) - 1.0).abs() < 1e-6);

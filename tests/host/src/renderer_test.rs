@@ -206,6 +206,8 @@ fn turing_snapshot_draws_a_staircase() {
                 history_len: 2,
                 bottom: 16,
                 span: 96,
+                lock: 100,
+                length: 8,
             }),
         })),
         playhead: Some(Playhead { x: 0.25, y: 0.5 }),
@@ -215,4 +217,5 @@ fn turing_snapshot_draws_a_staircase() {
     draw_snapshot(&mut display, &snapshot).expect("Turing plot draws");
     assert!(display.lit_pixels() > 0);
 }
+
 

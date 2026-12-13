@@ -56,6 +56,27 @@ where
 
     draw_usb_status(display, usb_connected)?;
 
+    let turing = match &current.shape {
+        ShapeUi::Turing(params) => Some(params),
+        _ => None,
+    };
+    if let Some(params) = turing {
+        use core::fmt::Write;
+        let mut status = heapless::String::<24>::new();
+        match params.lock {
+            127 => {
+                let _ = write!(status, "LOCKED  LEN {}", params.length);
+            }
+            0 => {
+                let _ = write!(status, "MOBIUS  LEN {}", params.length);
+            }
+            lock => {
+                let _ = write!(status, "LOCK {}%  LEN {}", lock as u32 * 100 / 127, params.length);
+            }
+        }
+        Text::new(&status, Point::new(0, 17), text_style).draw(display)?;
+    }
+
     let mode_str = current.name;
     draw_heading(display, snapshot, text_style)?;
     Text::with_text_style(
@@ -86,13 +107,13 @@ where
     )
     .draw(display)?;
 
-    const TOP: i32 = 9;
+    let top = if turing.is_some() { 21 } else { 9 };
     const BOT: i32 = 54;
-    const H: i32 = BOT - TOP;
+    let height = BOT - top;
     // Lane meters share the free header space beside the USB indicator.
     const LANE_METER_BASELINE: i32 = 8;
 
-    let to_y = |lv: f32| BOT - (lv.clamp(0.0, 1.0) * H as f32) as i32;
+    let to_y = |lv: f32| BOT - (lv.clamp(0.0, 1.0) * height as f32) as i32;
 
     let level = |x: u32| current.shape.level_at(x);
 
@@ -128,7 +149,7 @@ where
         let x = (head.x.clamp(0.0, 1.0) * 127.0) as i32;
         let y = to_y(head.y.clamp(0.0, 1.0));
         Rectangle::new(
-            Point::new((x - 1).max(0), (y - 1).max(TOP)),
+            Point::new((x - 1).max(0), (y - 1).max(top)),
             Size::new(3, 3),
         )
         .into_styled(PrimitiveStyle::with_fill(BinaryColor::On))

@@ -58,6 +58,8 @@ pub fn model(snapshot: &ConsumerSnapshot) -> Option<UiModel> {
                         history_len: snapshot.turing.map_or(0, |state| state.history_len),
                         bottom: snapshot.turing.map_or(0, |state| state.bottom),
                         span: snapshot.turing.map_or(127, |state| state.span),
+                        lock: snapshot.turing.map_or(127, |state| state.lock),
+                        length: snapshot.turing.map_or(8, |state| state.length),
                     }),
                     _ => {
                         let mut params = EnvelopeParams {

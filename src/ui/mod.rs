@@ -74,6 +74,8 @@ pub struct TuringParams {
     pub history_len: u8,
     pub bottom: u8,
     pub span: u8,
+    pub lock: u8,
+    pub length: u8,
 }
 
 /// The consumer model the display renders.
