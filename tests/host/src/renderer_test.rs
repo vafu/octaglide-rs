@@ -60,7 +60,6 @@ fn passthrough_snapshot() -> DisplaySnapshot {
         lanes: [None; crate::core::LANE_COUNT],
         minis: [crate::ui::MiniState::Empty; 4],
         pickup: 0,
-        bpm: 120.0,
         sync: false,
     }
 }
@@ -97,7 +96,6 @@ fn envelope_snapshot() -> DisplaySnapshot {
         lanes: [None; crate::core::LANE_COUNT],
         minis: [crate::ui::MiniState::Empty; 4],
         pickup: 0,
-        bpm: 120.0,
         sync: false,
     }
 }
@@ -132,7 +130,6 @@ fn lfo_snapshot() -> DisplaySnapshot {
         lanes: [None; crate::core::LANE_COUNT],
         minis: [crate::ui::MiniState::Empty; 4],
         pickup: 0,
-        bpm: 120.0,
         sync: false,
     }
 }
@@ -191,7 +188,6 @@ fn quantizer_snapshot_draws_its_readout() {
         lanes: [None; crate::core::LANE_COUNT],
         minis: [crate::ui::MiniState::Empty; 4],
         pickup: 0,
-        bpm: 120.0,
         sync: false,
     };
     let mut display = TestDisplay::new();
@@ -222,7 +218,6 @@ fn turing_snapshot_draws_a_staircase() {
         lanes: [None; crate::core::LANE_COUNT],
         minis: [crate::ui::MiniState::Empty; 4],
         pickup: 0,
-        bpm: 120.0,
         sync: false,
     };
     let mut display = TestDisplay::new();
@@ -253,7 +248,6 @@ fn turing_draws_one_bar_and_one_dot_per_stage() {
         lanes: [None; crate::core::LANE_COUNT],
         minis: [crate::ui::MiniState::Empty; 4],
         pickup: 0,
-        bpm: 120.0,
         sync: false,
     };
     let mut display = TestDisplay::new();
@@ -292,7 +286,6 @@ fn turing_hollow_dot_is_a_square() {
         lanes: [None; crate::core::LANE_COUNT],
         minis: [crate::ui::MiniState::Empty; 4],
         pickup: 0,
-        bpm: 120.0,
         sync: false,
     };
     let mut display = TestDisplay::new();
@@ -337,7 +330,6 @@ fn turing_bars_start_at_the_window_floor() {
         lanes: [None; crate::core::LANE_COUNT],
         minis: [crate::ui::MiniState::Empty; 4],
         pickup: 0,
-        bpm: 120.0,
         sync: false,
     };
     let mut display = TestDisplay::new();

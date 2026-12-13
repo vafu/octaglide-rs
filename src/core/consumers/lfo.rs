@@ -177,7 +177,7 @@ impl Lfo {
             params: LfoParams::INITIAL,
             phase: 0.0,
             looping: true,
-            clock: ClockState::DEFAULT,
+            clock: ClockState::UNKNOWN,
             sync: false,
         }
     }

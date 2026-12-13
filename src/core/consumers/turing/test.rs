@@ -45,7 +45,7 @@ fn rate_matches_the_lfo_curve() {
         sync: false,
     };
     assert!((fast.hz() - 640.0).abs() < 1e-3);
-    assert!((fast.period_ms(crate::core::ClockState::DEFAULT) - 1.5625).abs() < 1e-3);
+    assert!((fast.period_ms(crate::core::ClockState::UNKNOWN) - 1.5625).abs() < 1e-3);
 }
 
 #[test]
@@ -352,7 +352,7 @@ fn smoothing_is_tempo_relative() {
         turing.start();
         turing.advance(0);
 
-        let period = turing.rate.period_ms(crate::core::ClockState::DEFAULT);
+        let period = turing.rate.period_ms(crate::core::ClockState::UNKNOWN);
         turing.set_register(0b1111_1111);
         turing.advance(0);
         // Just before the next clock the ramp has arrived.
@@ -399,7 +399,7 @@ fn synced_period_follows_the_division_and_tempo() {
 #[test]
 fn transport_stop_holds_a_synced_loop() {
     let mut turing = slow_turing(len_value(8), LOCKED);
-    turing.set_control(3, 0.0); // shortest division, so a step would happen
+    turing.set_control(3, 1.0); // fastest division, so a step would happen
     turing.set_sync(true);
     turing.set_clock(crate::core::ClockState {
         bpm: 120.0,
@@ -431,4 +431,26 @@ fn transport_start_aligns_the_loop() {
     }
     turing.reset_clock();
     assert_eq!(turing.state().step, 0);
+}
+
+#[test]
+fn synced_speed_direction_matches_free_mode() {
+    // Bottom of the slider is slow, top is fast, in both modes.
+    assert_eq!(crate::core::division_for(0).label, "4 bars");
+    assert_eq!(crate::core::division_for(127).label, "1/64");
+    let clock = crate::core::ClockState {
+        bpm: 120.0,
+        running: true,
+    };
+    let slow = Rate {
+        speed: 0,
+        speed_mult: 0,
+        sync: true,
+    };
+    let fast = Rate {
+        speed: 127,
+        speed_mult: 0,
+        sync: true,
+    };
+    assert!(slow.period_ms(clock) > fast.period_ms(clock));
 }

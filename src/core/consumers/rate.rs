@@ -35,7 +35,9 @@ pub const DIVISIONS: [Division; 18] = [
 
 /// The division a speed slider selects when sync is on.
 pub fn division_for(speed: u8) -> Division {
-    let index = (speed as usize * DIVISIONS.len() / 128).min(DIVISIONS.len() - 1);
+    // Match the free-run curve: bottom is slow, top is fast.
+    let index = ((127 - speed) as usize * DIVISIONS.len()) / 128;
+    let index = index.min(DIVISIONS.len() - 1);
     DIVISIONS[index]
 }
 
@@ -80,6 +82,9 @@ impl Rate {
     /// Cycles per second, in either mode.
     pub fn cycles_per_second(&self, clock: ClockState) -> f32 {
         if self.sync {
+            if clock.bpm <= 0.0 {
+                return 0.0;
+            }
             clock.bpm / 60.0 / division_for(self.speed).beats * self.sync_multiplier()
         } else {
             self.hz()
@@ -89,6 +94,9 @@ impl Rate {
     /// Period of one cycle or step in milliseconds, in either mode.
     pub fn period_ms(&self, clock: ClockState) -> f32 {
         if self.sync {
+            if clock.bpm <= 0.0 {
+                return f32::MAX;
+            }
             60_000.0 * division_for(self.speed).beats / clock.bpm / self.sync_multiplier()
         } else {
             1_000.0 / self.hz()

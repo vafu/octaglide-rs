@@ -86,7 +86,6 @@ impl Controller {
             lanes: status.lanes,
             minis,
             pickup,
-            bpm: status.bpm,
             sync: status
                 .consumer
                 .as_ref()

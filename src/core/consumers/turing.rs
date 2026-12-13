@@ -117,7 +117,7 @@ impl Turing {
             looping: false,
             steps_done: 0,
             finished: false,
-            clock: ClockState::DEFAULT,
+            clock: ClockState::UNKNOWN,
         };
         turing.target = turing.level_for(turing.register);
         turing.current = turing.target;

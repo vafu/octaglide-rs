@@ -1,11 +1,9 @@
 //! The always-visible glyph strip: global state on top, context at the bottom.
 
 use embedded_graphics::{
-    mono_font::{MonoTextStyle, ascii::FONT_4X6},
     pixelcolor::BinaryColor,
     prelude::*,
     primitives::{Circle, Line, PrimitiveStyle, Rectangle},
-    text::Text,
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -29,7 +27,6 @@ pub fn draw_glyph_strip<D>(
     global: GlobalGlyph,
     context: ContextGlyph,
     sync: bool,
-    bpm: u16,
 ) -> Result<(), D::Error>
 where
     D: DrawTarget<Color = BinaryColor>,
@@ -51,29 +48,6 @@ where
     )
     .into_styled(stroke)
     .draw(display)?;
-
-    // Tempo, one digit per row, at the very top of the strip.
-    let font = MonoTextStyle::new(&FONT_4X6, BinaryColor::On);
-    let value = bpm as u32;
-    let digits = if value >= 100 {
-        3
-    } else if value >= 10 {
-        2
-    } else {
-        1
-    };
-    for row in 0..digits {
-        let digit = (value / 10u32.pow(digits - 1 - row)) % 10;
-        let mut buf = [0u8; 1];
-        buf[0] = b'0' + digit as u8;
-        let text = core::str::from_utf8(&buf).unwrap_or("0");
-        Text::new(
-            text,
-            Point::new(rect.top_left.x + 2, rect.top_left.y + row as i32 * 7),
-            font,
-        )
-        .draw(display)?;
-    }
 
     // Sync clock, above the context glyph.
     if sync {

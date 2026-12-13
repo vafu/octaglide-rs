@@ -43,7 +43,6 @@ where
         },
         context_glyph(snapshot),
         snapshot.sync,
-        libm::roundf(snapshot.bpm) as u16,
     )?;
 
     draw_voice_bar(display, snapshot)?;

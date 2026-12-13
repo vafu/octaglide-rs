@@ -73,8 +73,28 @@ async fn application() {
     tokio::task::spawn_local(button_task);
     tokio::task::spawn_local(midi_task);
 
+    // Host clock: Space starts the transport and this task emits 24 PPQN.
+    let transport = std::rc::Rc::new(std::cell::Cell::new(false));
+    let clock_transport = transport.clone();
+    let mut clock_sender = handles.app_sender.clone();
+    tokio::task::spawn_local(async move {
+        let mut ticker = tokio::time::interval(std::time::Duration::from_micros(20_833));
+        loop {
+            ticker.tick().await;
+            if clock_transport.get() {
+                clock_sender
+                    .try_send(crate::app_event::AppEvent::Midi(
+                        midi_msg::MidiMsg::SystemRealTime {
+                            msg: midi_msg::SystemRealTimeMsg::TimingClock,
+                        },
+                    ))
+                    .ok();
+            }
+        }
+    });
+
     log::info!(
-        "host simulator ready: 128x64 OLED, keys A/S/D/F, Q/E, T, Shift, Z-M/comma, 1-5, U"
+        "host simulator ready: 128x64 OLED, keys A/S/D/F, Q/E, T, Shift, Space transport, Z-M/comma, 1-5, U"
     );
 
     // Push-based redraw: the UI signal fires only when `Controller::publish`
@@ -115,6 +135,7 @@ async fn application() {
                 last_snapshot = Some(snapshot);
             }
         }
+        transport.set(input.transport_running());
         for event in display.events() {
             match event {
                 SimulatorEvent::Quit => std::process::exit(0),
@@ -197,6 +218,7 @@ fn map_key(key: Keycode) -> Option<HostKey> {
         Keycode::Num3 => HostKey::Note(64),
         Keycode::Num4 => HostKey::Note(65),
         Keycode::Num5 => HostKey::Note(67),
+        Keycode::Space => HostKey::Transport,
         Keycode::U => HostKey::UsbToggle,
         _ => return None,
     })

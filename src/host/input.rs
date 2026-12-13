@@ -1,7 +1,7 @@
 //! Keyboard-to-application event mapping.
 
 use embedded_graphics::geometry::Point;
-use midi_msg::{Channel, ChannelVoiceMsg, MidiMsg};
+use midi_msg::{Channel, ChannelVoiceMsg, MidiMsg, SystemRealTimeMsg};
 
 use crate::{
     app_event::AppEvent,
@@ -18,6 +18,7 @@ pub enum HostKey {
     SliderUp(u8),
     SliderDown(u8),
     Note(u8),
+    Transport,
     UsbToggle,
 }
 
@@ -34,6 +35,7 @@ pub struct HostInput {
     sliders: [u16; 4],
     velocity: u8,
     usb_connected: bool,
+    transport_running: bool,
     dragging: Option<u8>,
     held_buttons: u8,
     held_notes: [u64; 2],
@@ -48,10 +50,15 @@ impl HostInput {
             sliders: [u16::MAX / 2; 4],
             velocity: 100,
             usb_connected: false,
+            transport_running: false,
             dragging: None,
             held_buttons: 0,
             held_notes: [0; 2],
         }
+    }
+
+    pub fn transport_running(&self) -> bool {
+        self.transport_running
     }
 
     pub fn handle(&mut self, key: HostKey, pressed: bool, now_ms: u32) -> Option<HostEvent> {
@@ -134,6 +141,17 @@ impl HostInput {
                     }
                 };
                 Some(HostEvent::App(AppEvent::Midi(msg)))
+            }
+            HostKey::Transport if pressed => {
+                self.transport_running = !self.transport_running;
+                let msg = if self.transport_running {
+                    SystemRealTimeMsg::Start
+                } else {
+                    SystemRealTimeMsg::Stop
+                };
+                Some(HostEvent::App(AppEvent::Midi(MidiMsg::SystemRealTime {
+                    msg,
+                })))
             }
             HostKey::UsbToggle if pressed => {
                 self.usb_connected = !self.usb_connected;

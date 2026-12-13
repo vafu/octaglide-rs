@@ -735,7 +735,7 @@ fn encoder_plus_lane_button_toggles_a_control() {
 fn synced_lane_reports_its_division() {
     let mut snap = snapshot_with_mode(3, 5); // LFO
     snap.toggles[0] = true;
-    snap.controls[3] = Some(1.0); // slowest division
+    snap.controls[3] = Some(0.0); // slowest division, at the bottom
     let model = crate::ui::snapshot::model_for_tests(&snap).expect("LFO model");
     let crate::ui::UiModel::ModTrigger(trigger) = model else {
         panic!("expected a modulation lane model");
