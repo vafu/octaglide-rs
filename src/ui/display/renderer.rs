@@ -173,6 +173,33 @@ where
     Ok(())
 }
 
+/// Draws one bit dot: a 6x4 rounded outline, filled when the bit is set.
+///
+/// The corners are clipped so the hollow dot reads as a ring rather than a
+/// box, without the doubled corner pixels a small circle produces.
+fn draw_bit_dot<D>(display: &mut D, cx: i32, cy: i32, set: bool) -> Result<(), D::Error>
+where
+    D: DrawTarget<Color = BinaryColor>,
+{
+    let stroke = PrimitiveStyle::with_stroke(BinaryColor::On, 1);
+    let mut line = |x0: i32, y0: i32, x1: i32, y1: i32| {
+        Line::new(Point::new(x0, y0), Point::new(x1, y1))
+            .into_styled(stroke)
+            .draw(display)
+    };
+    // Top and bottom edges are inset by one pixel; the sides span the middle.
+    line(cx - 1, cy - 1, cx + 2, cy - 1)?;
+    line(cx - 1, cy + 2, cx + 2, cy + 2)?;
+    if set {
+        line(cx - 2, cy, cx + 3, cy)?;
+        line(cx - 2, cy + 1, cx + 3, cy + 1)?;
+    } else {
+        line(cx - 2, cy, cx - 2, cy + 1)?;
+        line(cx + 3, cy, cx + 3, cy + 1)?;
+    }
+    Ok(())
+}
+
 /// Draws one vertical bar and one bit dot per register stage.
 fn draw_turing_stages<D>(
     display: &mut D,
@@ -183,7 +210,6 @@ where
     D: DrawTarget<Color = BinaryColor>,
 {
     let stroke = PrimitiveStyle::with_stroke(BinaryColor::On, 1);
-    let fill = PrimitiveStyle::with_fill(BinaryColor::On);
     let stages = params.length.max(1) as i32;
     let width = 128 / stages;
     let center = width / 2;
@@ -197,12 +223,7 @@ where
             .into_styled(stroke)
             .draw(display)?;
 
-        // A square, not a circle: at five pixels a circle renders as a plus,
-        // which reads as a cross rather than a hollow bit.
-        let style = if params.bit(stage as u32) { fill } else { stroke };
-        Rectangle::new(Point::new(x - 2, dot_y - 2), Size::new(5, 5))
-            .into_styled(style)
-            .draw(display)?;
+        draw_bit_dot(display, x, dot_y, params.bit(stage as u32))?;
     }
     Ok(())
 }

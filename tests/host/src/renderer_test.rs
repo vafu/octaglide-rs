@@ -273,13 +273,17 @@ fn turing_hollow_dot_is_a_square() {
     let mut display = TestDisplay::new();
     draw_snapshot(&mut display, &snapshot).expect("Turing dots draw");
 
-    // A 5x5 outline lights its corners; a plus-shaped ring would not.
+    // The ring is rounded: edges are lit, the corners are clipped, and the
+    // inside stays hollow.
     let lit = |x: i32, y: i32| display.pixels[(y * 128 + x) as usize];
     let cx = 8; // centre of stage 0
     let cy = 50;
-    assert!(lit(cx - 2, cy - 2), "top-left corner is lit");
-    assert!(lit(cx + 2, cy - 2), "top-right corner is lit");
-    assert!(lit(cx - 2, cy + 2), "bottom-left corner is lit");
-    assert!(lit(cx + 2, cy + 2), "bottom-right corner is lit");
+    assert!(lit(cx - 1, cy - 1), "top edge is lit");
+    assert!(lit(cx + 2, cy - 1), "top edge is lit");
+    assert!(lit(cx - 2, cy), "left edge is lit");
+    assert!(lit(cx + 3, cy + 1), "right edge is lit");
+    assert!(!lit(cx - 2, cy - 1), "top-left corner is clipped");
+    assert!(!lit(cx + 3, cy + 2), "bottom-right corner is clipped");
     assert!(!lit(cx, cy), "the inside stays hollow");
 }
+
