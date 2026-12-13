@@ -167,13 +167,38 @@ impl Turing {
         1.0 - from_u8(self.lock)
     }
 
-    fn next_random(&mut self) -> f32 {
+    fn next_random_bits(&mut self) -> u32 {
         let mut state = self.rng;
         state ^= state << 13;
         state ^= state >> 17;
         state ^= state << 5;
         self.rng = state;
-        (state & 0xFFFF) as f32 / 65535.0
+        state
+    }
+
+    fn next_random(&mut self) -> f32 {
+        (self.next_random_bits() & 0xFFFF) as f32 / 65535.0
+    }
+
+    /// Replaces a loop with no variation.
+    ///
+    /// A locked loop of all zeros (or all ones) copies itself forever, so the
+    /// output would sit at one level with no way out. The module never hits
+    /// this because its noise source seeds the register; our deterministic
+    /// seed can, especially after shrinking the length.
+    fn ensure_pattern(&mut self) {
+        let mask = self.mask();
+        let masked = self.register & mask;
+        if masked != 0 && masked != mask {
+            return;
+        }
+        let mut value = self.next_random_bits() & mask;
+        if value == 0 || value == mask {
+            value ^= 1;
+        }
+        self.register = value;
+        self.step %= self.length();
+        self.target = self.level_for(self.register);
     }
 
     fn push_history(&mut self, value: f32) {
@@ -243,6 +268,7 @@ impl Controllable for Turing {
                 self.length_index = libm::roundf(value * (MAX_LENGTH - 1) as f32) as u8;
                 self.register &= self.mask();
                 self.step %= self.length();
+                self.ensure_pattern();
                 self.target = self.level_for(self.register);
             }
             TuringControl::Lock => self.lock = to_u8(value),

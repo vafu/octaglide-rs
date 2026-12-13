@@ -218,5 +218,42 @@ fn short_mobius_loop_doubles_to_two_periods() {
         step(&mut turing);
         *level = turing.level();
     }
-    assert_eq!(levels, again, "the Mobius loop repeats after 2*length steps");
+    assert_eq!(
+        levels, again,
+        "the Mobius loop repeats after 2*length steps"
+    );
+}
+
+#[test]
+fn shrinking_length_avoids_a_dead_locked_loop() {
+    // Lock the machine, then shrink the loop. Masking alone can leave an
+    // all-zero (or all-one) pattern, which a locked loop would copy forever.
+    let mut turing = slow_turing((8.0 - 1.0) / 31.0, LOCKED);
+    turing.set_register(0b0000_0000);
+    turing.set_control(1, (2.0 - 1.0) / 31.0); // length 2
+    assert_eq!(turing.length(), 2);
+
+    let mut levels = [0.0f32; 2];
+    for level in levels.iter_mut() {
+        step(&mut turing);
+        *level = turing.level();
+    }
+    assert!(
+        levels[0] != levels[1],
+        "a locked loop of length 2 must alternate, got {levels:?}"
+    );
+}
+
+#[test]
+fn length_one_is_binary_by_construction() {
+    let mut turing = slow_turing((1.0 - 1.0) / 31.0, MOBIUS);
+    assert_eq!(turing.length(), 1);
+    let mut seen = [false; 2];
+    for _ in 0..8 {
+        step(&mut turing);
+        let level = turing.level();
+        assert!(level == 0.0 || level == 1.0, "one bit yields two levels");
+        seen[level as usize] = true;
+    }
+    assert!(seen[0] && seen[1], "a one-bit Mobius loop toggles");
 }

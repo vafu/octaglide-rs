@@ -83,21 +83,34 @@ async fn application() {
     // compositor clears it on map. Keep the newest snapshot and re-present it
     // once the surface exists; after that, redraw only on real changes.
     let mut ui_reader = ui_reader;
+    let frame = std::time::Duration::from_millis(16);
+    let mut pending: Option<crate::ui::DisplaySnapshot> = None;
     let mut last_snapshot = None;
+    let mut last_render = std::time::Instant::now() - frame;
     let mut remap_deadline = Some(std::time::Instant::now() + std::time::Duration::from_millis(250));
     loop {
         tokio::select! {
             snapshot = ui_reader.wait() => {
+                // Coalesce: a slider drag produces a snapshot per pixel, and
+                // presenting each one blocks this loop (and with it the core
+                // task) for a whole frame. Keep the newest and present once
+                // per frame instead.
+                pending = Some(snapshot);
+            }
+            _ = tokio::time::sleep(std::time::Duration::from_millis(4)) => {}
+        }
+
+        if last_render.elapsed() >= frame {
+            last_render = std::time::Instant::now();
+            if remap_deadline.is_some_and(|deadline| std::time::Instant::now() >= deadline) {
+                remap_deadline = None;
+                if let Some(snapshot) = pending.take().or_else(|| last_snapshot) {
+                    display.render(&snapshot);
+                    last_snapshot = Some(snapshot);
+                }
+            } else if let Some(snapshot) = pending.take() {
                 display.render(&snapshot);
                 last_snapshot = Some(snapshot);
-            }
-            _ = tokio::time::sleep(std::time::Duration::from_millis(16)) => {
-                if remap_deadline.is_some_and(|deadline| std::time::Instant::now() >= deadline) {
-                    remap_deadline = None;
-                    if let Some(snapshot) = &last_snapshot {
-                        display.render(snapshot);
-                    }
-                }
             }
         }
         for event in display.events() {
