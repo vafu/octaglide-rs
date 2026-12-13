@@ -69,6 +69,7 @@ pub struct ScopeApp {
     plots: Vec<PlotState>,
     port_name: String,
     error: Option<String>,
+    frozen: bool,
 }
 
 impl ScopeApp {
@@ -78,6 +79,7 @@ impl ScopeApp {
             plots,
             port_name,
             error: None,
+            frozen: false,
         }
     }
 
@@ -92,12 +94,18 @@ impl eframe::App for ScopeApp {
         ui.ctx()
             .request_repaint_after(std::time::Duration::from_millis(FRAME_MS));
 
-        // Drain each plot's ring into its display trace.
-        for state in &mut self.plots {
-            while let Some(value) = state.samples.try_pop() {
-                state.trace.push(value);
+        if ui.input(|input| input.key_pressed(egui::Key::Space)) {
+            self.frozen = !self.frozen;
+        }
+
+        // Drain each plot's ring into its display trace unless frozen.
+        if !self.frozen {
+            for state in &mut self.plots {
+                while let Some(value) = state.samples.try_pop() {
+                    state.trace.push(value);
+                }
+                state.update_rate();
             }
-            state.update_rate();
         }
 
         // The header carries the live value so the 14-bit resolution is
@@ -128,6 +136,7 @@ impl eframe::App for ScopeApp {
                         ui.small(readout);
                     }
                     ui.small(format!("{WINDOW_SECS:.0}s"));
+                    ui.small(if self.frozen { "FROZEN" } else { "Space" });
                     if let Some(error) = &self.error {
                         ui.small(egui::RichText::new(error).color(Color32::RED));
                     }
