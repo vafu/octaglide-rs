@@ -389,10 +389,11 @@ fn shape_switch_preserves_trigger() {
     let mut lane = ModLaneConsumer::envelope(VoiceId(0), 0);
     lane.set_mode(super::ModeAxis::Secondary, Trigger::FREE_LOOP.index());
     lane.set_mode(super::ModeAxis::Main, 3); // LFO, free-running
-    assert!(lane.advance(5).is_some());
+    // Lane output is rate limited, so advance a full emission interval.
+    assert!(lane.advance(20).is_some());
     lane.set_mode(super::ModeAxis::Main, 0); // AD envelope, still free-running
     assert!(
-        lane.advance(5).is_some(),
+        lane.advance(20).is_some(),
         "free-running trigger persists across shapes"
     );
 }
@@ -1043,4 +1044,20 @@ fn turing_lane_emits_stepped_control() {
         }
     }
     assert!(seen > 0, "the Turing lane emitted stepped control");
+}
+
+#[test]
+fn lane_output_is_rate_limited_and_change_gated() {
+    let mut lane = ModLaneConsumer::lfo(VoiceId(0), 0);
+    lane.set_control(3, 0.0); // very slow: the level barely moves
+    lane.set_control(7, 0.0);
+
+    // A full interval passes, so the first emission goes out.
+    assert!(lane.advance(20).is_some(), "first tick emits");
+    // Inside the interval nothing is sent, even though the shape advanced.
+    assert!(lane.advance(5).is_none(), "rate limit holds the wire quiet");
+    assert!(lane.advance(5).is_none());
+    assert!(lane.advance(5).is_none());
+    // Once the interval has elapsed again, the next tick may emit.
+    assert!(lane.advance(5).is_some(), "the interval re-arms");
 }

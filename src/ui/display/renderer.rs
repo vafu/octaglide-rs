@@ -74,7 +74,8 @@ where
                 let _ = write!(status, "MOBIUS   LEN {}", params.length);
             }
             _ => {
-                let _ = write!(status, "FLIP {}%  LEN {}", flip * 100 / 127, params.length);
+                let percent = (flip * 200 + 127) / (2 * 127);
+                let _ = write!(status, "FLIP {}%  LEN {}", percent, params.length);
             }
         }
         Text::new(&status, Point::new(0, 17), text_style).draw(display)?;

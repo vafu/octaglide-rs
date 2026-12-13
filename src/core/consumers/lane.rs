@@ -12,8 +12,8 @@
 //! lane's output instead.
 
 use crate::core::{
-    Activity, Controllable, Input, ModeAxis, Modulation, Observable, OutputEvents, Switchable, Timed,
-    Trigger, VoiceId, VoiceOutput,
+    Activity, Controllable, Input, ModeAxis, Modulation, Observable, OutputEvents, Switchable,
+    Timed, Trigger, VoiceId, VoiceOutput,
 };
 
 use super::Mutator;
@@ -58,6 +58,17 @@ impl LaneMode {
         }
     }
 }
+
+/// Ceiling on how often one lane emits CV.
+///
+/// A lane is advanced every tick (200 Hz). Sending every tick saturates the
+/// wire: sixteen lanes times two 14-bit messages is far more than a MIDI
+/// cable carries, and the blocked output queue stalls the whole core. 50 Hz
+/// is smooth for modulation and keeps a full patch inside the bus.
+const MIN_EMIT_MS: u32 = 20;
+
+/// One step of the 14-bit wire resolution; smaller changes are not sent.
+const MIN_EMIT_STEP: f32 = 1.0 / 16384.0;
 
 /// The shape each lane starts in: MOD1/MOD2 are free-running LFOs, MOD3/MOD4
 /// are note-triggered AD envelopes. This is the single lane-to-shape mapping.
@@ -135,6 +146,10 @@ pub struct ModLaneConsumer {
     pub input_cc: u8,
     /// The last value received on `input_cc`, kept for shape recall.
     pub last_input: Option<f32>,
+    /// Last level emitted on the wire, for change detection.
+    last_emitted: Option<f32>,
+    /// Milliseconds since the last emission, for rate limiting.
+    since_emit_ms: u32,
 }
 
 impl ModLaneConsumer {
@@ -175,6 +190,8 @@ impl ModLaneConsumer {
             gate_open: false,
             input_cc: Self::owned_ccs_for(lane)[0],
             last_input: None,
+            last_emitted: None,
+            since_emit_ms: MIN_EMIT_MS,
         };
         if !trigger.note_triggered() {
             consumer.begin();
@@ -211,7 +228,8 @@ impl ModLaneConsumer {
 
     /// The CCs a lane with this index claims (always exactly one).
     pub const fn owned_ccs_for(lane: u8) -> &'static [u8] {
-        crate::core::routing::LANE_CC_SLICES[lane as usize % crate::core::routing::LANE_CC_SLICES.len()]
+        crate::core::routing::LANE_CC_SLICES
+            [lane as usize % crate::core::routing::LANE_CC_SLICES.len()]
     }
 
     fn shape_mut(&mut self) -> &mut dyn Modulation {
@@ -310,26 +328,36 @@ impl Timed for ModLaneConsumer {
         if !self.running {
             return None;
         }
-        match self.shape_mut().advance(delta_ms) {
-            Some(level) => {
-                let mut out = OutputEvents::new();
-                out.push(VoiceOutput::Control {
-                    voice: self.voice,
-                    lane: self.lane,
-                    value: level,
-                })
-                .ok();
-                Some(out)
-            }
+        let level = match self.shape_mut().advance(delta_ms) {
+            Some(level) => level,
             None => {
                 if self.trigger.loops() {
                     self.begin();
                 } else {
                     self.running = false;
                 }
-                None
+                return None;
             }
+        };
+
+        self.since_emit_ms = self.since_emit_ms.saturating_add(delta_ms);
+        let changed = self
+            .last_emitted
+            .is_none_or(|last| (last - level).abs() >= MIN_EMIT_STEP);
+        if !changed || self.since_emit_ms < MIN_EMIT_MS {
+            return None;
         }
+        self.since_emit_ms = 0;
+        self.last_emitted = Some(level);
+
+        let mut out = OutputEvents::new();
+        out.push(VoiceOutput::Control {
+            voice: self.voice,
+            lane: self.lane,
+            value: level,
+        })
+        .ok();
+        Some(out)
     }
 }
 
