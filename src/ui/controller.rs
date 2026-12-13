@@ -127,9 +127,9 @@ impl Controller {
                 // Discrete selectors (the quantizer's root/scale/bank) jump to
                 // the slider position; pickup only makes sense for continuous
                 // parameters, where it prevents a jump.
-                let bypass_pickup = snapshot
-                    .as_ref()
-                    .is_some_and(|snapshot| matches!(snapshot.kind, Kind::Quantizer));
+                let bypass_pickup = snapshot.as_ref().is_some_and(|snapshot| {
+                    matches!(snapshot.kind, Kind::Quantizer) || snapshot.turing.is_some()
+                });
                 if !self.accept_slider(slot_index, alternate, value, target, bypass_pickup) {
                     return updates;
                 }

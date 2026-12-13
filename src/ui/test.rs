@@ -750,6 +750,22 @@ fn turing_plot_puts_the_newest_sample_on_the_left() {
     assert!((crate::ui::ShapeUi::Passthrough.level_at(0) - 0.5).abs() < 1e-6);
 }
 
+fn turing_snapshot() -> crate::core::ConsumerSnapshot {
+    let mut snap = snapshot([Some(0.0); 8]);
+    snap.kind = crate::core::Kind::ModLane { lane: 0 };
+    snap.turing = Some(crate::core::TuringState {
+        register: 0,
+        step: 0,
+        length: 8,
+        span: 127,
+        bottom: 0,
+        lock: 127,
+        history: [0; crate::core::HISTORY_LEN],
+        history_len: 0,
+    });
+    snap
+}
+
 fn quantizer_snapshot() -> crate::core::ConsumerSnapshot {
     let mut snap = snapshot([Some(0.0); 8]);
     snap.kind = crate::core::Kind::Quantizer;
@@ -801,5 +817,23 @@ fn quantizer_sliders_apply_without_pickup() {
     assert!(matches!(
         bank.first(),
         Some(crate::core::Input::ControlUpdate { control: 6, .. })
+    ));
+}
+
+#[test]
+fn turing_length_slider_applies_without_pickup() {
+    let mut ui = controller(); // opens on MOD1
+    let snap = turing_snapshot();
+
+    let up = ui.handle(UiEvent::Slider { index: 1, value: u16::MAX }, Some(snap));
+    assert!(matches!(
+        up.first(),
+        Some(crate::core::Input::ControlUpdate { control: 1, .. })
+    ));
+
+    let down = ui.handle(UiEvent::Slider { index: 1, value: 0 }, Some(snap));
+    assert!(matches!(
+        down.first(),
+        Some(crate::core::Input::ControlUpdate { control: 1, .. })
     ));
 }
