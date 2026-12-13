@@ -52,13 +52,31 @@ fn main() -> std::process::ExitCode {
         // Logging happens off the hot path: no lock, and the logger batches.
         if verbose {
             for message in midi::decode_messages(bytes) {
-                log::info!("{}", midi::describe(&message));
+                // Control changes are logged after pairing, as 14-bit values.
+                let is_cc = matches!(
+                    message,
+                    midi_msg::MidiMsg::ChannelVoice {
+                        msg: midi_msg::ChannelVoiceMsg::ControlChange { .. },
+                        ..
+                    }
+                );
+                if !is_cc {
+                    log::info!("{}", midi::describe(&message));
+                }
             }
         }
 
         for change in &changes {
             for (filter, latest) in filters.iter_mut().zip(&callback_latests) {
                 if let Some(point) = filter.classify(change) {
+                    if verbose {
+                        log::info!(
+                            "ch {} CC {} = {:.0}/16383",
+                            change.channel + 1,
+                            filter.cc,
+                            point.value
+                        );
+                    }
                     acq::publish(latest, point);
                 }
             }

@@ -55,6 +55,13 @@ impl Trace {
         self.rb.as_slices()
     }
 
+    /// The most recent sample, if any.
+    pub fn latest(&mut self) -> Option<f32> {
+        let (first, second) = self.rb.as_slices();
+        let point = second.last().or_else(|| first.last())?;
+        point.value.is_finite().then_some(point.value)
+    }
+
     pub fn len(&self) -> usize {
         self.rb.occupied_len()
     }

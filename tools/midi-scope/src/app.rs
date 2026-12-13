@@ -76,7 +76,22 @@ impl eframe::App for ScopeApp {
             }
         }
 
+        // The header carries the live value so the 14-bit resolution is
+        // visible: a 7-bit source never reads above 127 here.
         let title = describe(&self.options, &self.port_name);
+        let readouts: Vec<String> = self
+            .plots
+            .iter_mut()
+            .map(|state| {
+                let value = state.trace.latest().unwrap_or(0.0);
+                format!(
+                    "CC {} ch {} = {:.0}/16383",
+                    state.plot.cc,
+                    state.plot.channel + 1,
+                    value
+                )
+            })
+            .collect();
 
         egui::Panel::top("header")
             .exact_size(18.0)
@@ -84,6 +99,9 @@ impl eframe::App for ScopeApp {
                 ui.horizontal_centered(|ui| {
                     ui.spacing_mut().item_spacing.x = 8.0;
                     ui.small(title);
+                    for readout in &readouts {
+                        ui.small(readout);
+                    }
                     ui.small(format!("{WINDOW_SECS:.0}s"));
                     if let Some(error) = &self.error {
                         ui.small(egui::RichText::new(error).color(Color32::RED));

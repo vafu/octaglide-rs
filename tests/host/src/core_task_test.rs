@@ -27,7 +27,7 @@ fn midi_note_reaches_core_output() {
         handle_event(
             &mut core,
             &mut ui,
-            &MidiController::new(),
+            &mut MidiController::new(),
             &mut handles.output_sender,
             AppEvent::Midi(note),
         )
@@ -47,7 +47,7 @@ fn midi_cc_republishes_the_selected_consumer() {
         let mut handles = storage.split();
         let mut core = Core::new(handles.output_sender.clone());
         let mut ui = Controller::new(handles.ui_writer.clone());
-        let midi = MidiController::new();
+        let mut midi = MidiController::new();
 
         // Default selection is MOD1 (slot 8), a free-running LFO at full depth.
         let selected = ui.selected();
@@ -69,7 +69,7 @@ fn midi_cc_republishes_the_selected_consumer() {
         handle_event(
             &mut core,
             &mut ui,
-            &midi,
+            &mut midi,
             &mut handles.output_sender,
             AppEvent::Midi(cc),
         )
@@ -91,9 +91,9 @@ fn activity_only_tick_does_not_rewrite_the_display() {
         let mut handles = storage.split();
         let mut core = Core::new(handles.output_sender.clone());
         let mut ui = Controller::new(handles.ui_writer.clone());
-        let midi = MidiController::new();
+        let mut midi = MidiController::new();
 
-        let mut loop_state = CoreLoop::new(&mut core, &mut ui, &midi, &mut handles.output_sender);
+        let mut loop_state = CoreLoop::new(&mut core, &mut ui, &mut midi, &mut handles.output_sender);
         loop_state.publish();
         let before = handles.ui_reader.try_read().expect("initial publish");
         assert!(lfo_depth(&before).is_some());
@@ -117,9 +117,9 @@ fn animation_publishes_on_the_eighth_tick() {
         let mut handles = storage.split();
         let mut core = Core::new(handles.output_sender.clone());
         let mut ui = Controller::new(handles.ui_writer.clone());
-        let midi = MidiController::new();
+        let mut midi = MidiController::new();
 
-        let mut loop_state = CoreLoop::new(&mut core, &mut ui, &midi, &mut handles.output_sender);
+        let mut loop_state = CoreLoop::new(&mut core, &mut ui, &mut midi, &mut handles.output_sender);
         loop_state.publish();
         let _ = handles.ui_reader.try_read().expect("initial publish");
 
@@ -159,7 +159,7 @@ fn untranslated_midi_still_republishes_status() {
         let mut handles = storage.split();
         let mut core = Core::new(handles.output_sender.clone());
         let mut ui = Controller::new(handles.ui_writer.clone());
-        let midi = MidiController::new();
+        let mut midi = MidiController::new();
         let selected = ui.selected();
         ui.publish(core.status(selected.voice, selected.slot()));
         assert!(handles.ui_reader.try_read().is_some());
@@ -168,7 +168,7 @@ fn untranslated_midi_still_republishes_status() {
         handle_event(
             &mut core,
             &mut ui,
-            &midi,
+            &mut midi,
             &mut handles.output_sender,
             AppEvent::Midi(MidiMsg::SystemRealTime {
                 msg: midi_msg::SystemRealTimeMsg::TimingClock,

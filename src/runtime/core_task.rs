@@ -25,7 +25,7 @@ const ANIMATION_DIVISOR: u8 = 8;
 pub struct CoreLoop<'a> {
     core: &'a mut Core,
     ui: &'a mut Controller,
-    midi: &'a MidiController,
+    midi: &'a mut MidiController,
     output: &'a mut OutputSender,
     animation_ticks: u8,
 }
@@ -34,7 +34,7 @@ impl<'a> CoreLoop<'a> {
     pub fn new(
         core: &'a mut Core,
         ui: &'a mut Controller,
-        midi: &'a MidiController,
+        midi: &'a mut MidiController,
         output: &'a mut OutputSender,
     ) -> Self {
         Self {
@@ -105,7 +105,7 @@ impl<'a> CoreLoop<'a> {
 pub async fn handle_event(
     core: &mut Core,
     ui: &mut Controller,
-    midi: &MidiController,
+    midi: &mut MidiController,
     output: &mut OutputSender,
     event: AppEvent,
 ) {
@@ -120,8 +120,8 @@ pub async fn run_core<C: Clock>(
     ui_writer: UiWriter,
 ) -> ! {
     let mut ui = Controller::new(ui_writer);
-    let midi = MidiController::new();
-    let mut loop_state = CoreLoop::new(core, &mut ui, &midi, &mut output);
+    let mut midi = MidiController::new();
+    let mut loop_state = CoreLoop::new(core, &mut ui, &mut midi, &mut output);
     loop_state.publish();
     let mut last_tick = C::now_ms();
 
