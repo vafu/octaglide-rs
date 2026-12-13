@@ -213,3 +213,4 @@ fn turing_snapshot_draws_a_staircase() {
     draw_snapshot(&mut display, &snapshot).expect("Turing plot draws");
     assert!(display.lit_pixels() > 0);
 }
+

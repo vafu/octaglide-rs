@@ -159,15 +159,19 @@ where
     let line = PrimitiveStyle::with_stroke(BinaryColor::On, 1);
     let filled = PrimitiveStyle::with_fill(BinaryColor::On);
 
-    let root_width = model.root.len() as i32 * 6 + 2;
-    Text::new(model.root, Point::new(3, 13), text_style).draw(display)?;
-    Rectangle::new(Point::new(0, 11), Size::new((root_width + 4) as u32, 11))
+    // The root is underlined rather than boxed: a box around a single glyph
+    // reads as an empty frame, while an underline keeps "C Maj" on one line.
+    // Text y is the font baseline, so a 0..=127-style top-left layout would
+    // put the scale line under the (now removed) root box.
+    let root_width = model.root.len() as i32 * 6;
+    Text::new(model.root, Point::new(0, 20), text_style).draw(display)?;
+    Line::new(Point::new(0, 22), Point::new(root_width - 1, 22))
         .into_styled(line)
         .draw(display)?;
-    Text::new(model.bank_short, Point::new(root_width + 8, 13), text_style).draw(display)?;
-    Text::new(model.scale_short.as_str(), Point::new(0, 28), text_style).draw(display)?;
+    Text::new(model.bank_short, Point::new(root_width + 2, 20), text_style).draw(display)?;
+    Text::new(model.scale_short.as_str(), Point::new(0, 32), text_style).draw(display)?;
     if model.microtonal {
-        Text::new("*", Point::new(121, 28), text_style).draw(display)?;
+        Text::new("*", Point::new(121, 32), text_style).draw(display)?;
     }
 
     for key in 0..12u32 {
@@ -181,7 +185,7 @@ where
                 .draw(display)?;
         }
         if key as u8 == model.root_pc {
-            Rectangle::new(Point::new(x + 3, 34), Size::new(4, 3))
+            Rectangle::new(Point::new(x + 3, 35), Size::new(4, 2))
                 .into_styled(filled)
                 .draw(display)?;
         }
