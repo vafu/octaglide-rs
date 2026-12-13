@@ -239,7 +239,7 @@ fn turing_draws_one_bar_and_one_dot_per_stage() {
 
     // Every stage draws a dot at its centre; hollow dots light the ring, not
     // the centre, so probe the top of the ring.
-    let dot_lit = |x: i32| (46..=50).any(|y| display.pixels[(y * 128 + x) as usize]);
+    let dot_lit = |x: i32| (46..=54).any(|y| display.pixels[(y * 128 + x) as usize]);
     for stage in 0..8 {
         let x = stage * 16 + 8;
         assert!(dot_lit(x), "stage {stage} dot is drawn");
@@ -247,3 +247,39 @@ fn turing_draws_one_bar_and_one_dot_per_stage() {
     assert!(display.lit_pixels() > 0);
 }
 
+
+#[test]
+fn turing_hollow_dot_is_a_square() {
+    let snapshot = DisplaySnapshot {
+        track: 0,
+        voice: 0,
+        section: crate::ui::Section::Modulation,
+        lane: 0,
+        usb_connected: true,
+        model: Some(UiModel::ModTrigger(ModTriggerUi {
+            name: "TURING",
+            trigger: crate::core::Trigger::FREE_LOOP,
+            shape: ShapeUi::Turing(crate::ui::TuringParams {
+                register: 0, // every bit clear: all dots hollow
+                length: 8,
+                bottom: 0,
+                span: 127,
+                lock: 127,
+            }),
+        })),
+        playhead: None,
+        lanes: [None; crate::core::LANE_COUNT],
+    };
+    let mut display = TestDisplay::new();
+    draw_snapshot(&mut display, &snapshot).expect("Turing dots draw");
+
+    // A 5x5 outline lights its corners; a plus-shaped ring would not.
+    let lit = |x: i32, y: i32| display.pixels[(y * 128 + x) as usize];
+    let cx = 8; // centre of stage 0
+    let cy = 50;
+    assert!(lit(cx - 2, cy - 2), "top-left corner is lit");
+    assert!(lit(cx + 2, cy - 2), "top-right corner is lit");
+    assert!(lit(cx - 2, cy + 2), "bottom-left corner is lit");
+    assert!(lit(cx + 2, cy + 2), "bottom-right corner is lit");
+    assert!(!lit(cx, cy), "the inside stays hollow");
+}

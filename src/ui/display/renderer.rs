@@ -4,7 +4,7 @@ use embedded_graphics::{
     mono_font::{MonoTextStyle, ascii::FONT_5X8},
     pixelcolor::BinaryColor,
     prelude::*,
-    primitives::{Circle, Line, PrimitiveStyle, Rectangle},
+    primitives::{Line, PrimitiveStyle, Rectangle},
     text::{Alignment, Baseline, Text, TextStyleBuilder},
 };
 
@@ -197,8 +197,10 @@ where
             .into_styled(stroke)
             .draw(display)?;
 
+        // A square, not a circle: at five pixels a circle renders as a plus,
+        // which reads as a cross rather than a hollow bit.
         let style = if params.bit(stage as u32) { fill } else { stroke };
-        Circle::new(Point::new(x - 2, dot_y - 2), 5)
+        Rectangle::new(Point::new(x - 2, dot_y - 2), Size::new(5, 5))
             .into_styled(style)
             .draw(display)?;
     }
