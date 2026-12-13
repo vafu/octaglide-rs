@@ -1,7 +1,7 @@
 use heapless::Vec;
 use midi_msg::{Channel, ChannelVoiceMsg, ControlChange, MidiMsg, SystemRealTimeMsg};
 
-use crate::core::{ClockKind, Input, NoteTransition, VoiceId, lane_cc};
+use crate::core::{ClockKind, ClockShared, Input, NoteTransition, VoiceId, lane_cc};
 
 const OUTPUT_CHANNELS: [Channel; 4] = [Channel::Ch1, Channel::Ch2, Channel::Ch3, Channel::Ch4];
 
@@ -40,11 +40,19 @@ pub struct Encoded {
 }
 
 #[derive(Debug)]
-pub struct MidiController;
+pub struct MidiController {
+    clock: Option<&'static ClockShared>,
+}
 
 impl MidiController {
     pub fn new() -> Self {
-        Self
+        Self { clock: None }
+    }
+
+    /// A controller that folds clock bytes into the shared clock instead of
+    /// sending one event per tick through the app queue.
+    pub fn with_clock(clock: &'static ClockShared) -> Self {
+        Self { clock: Some(clock) }
     }
 
     pub fn translate(&self, msg: &MidiMsg, at_ms: u32) -> Option<Vec<Input, 4>> {
@@ -57,6 +65,15 @@ impl MidiController {
                 SystemRealTimeMsg::Stop => ClockKind::Stop,
                 _ => return None,
             };
+            if let Some(clock) = self.clock {
+                match kind {
+                    ClockKind::Tick => clock.tick(),
+                    ClockKind::Start => clock.start(),
+                    ClockKind::Continue => clock.continue_(),
+                    ClockKind::Stop => clock.stop(),
+                }
+                return Some(Vec::new());
+            }
             let mut out = Vec::new();
             out.push(Input::Clock { kind, at_ms }).ok();
             return Some(out);

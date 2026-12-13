@@ -2,7 +2,6 @@
 
 mod clock;
 pub mod diagnostics;
-mod state;
 mod display;
 mod hardware;
 mod midi;
@@ -12,7 +11,6 @@ pub mod usb;
 pub use clock::SystickClock;
 pub use display::run_envelope_display;
 pub use midi::UartMidiBus;
-pub use state::FlashStateStore;
 pub use usb::UsbMidiBus;
 
 pub use rtic_app::app;

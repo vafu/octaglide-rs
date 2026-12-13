@@ -3,12 +3,12 @@ mod app {
 
     use crate::{
         app_event::{AppReceiver, AppSender},
-        core::Core,
+        core::{ClockShared, Core},
         midi::{MidiBus, MidiController},
         output::{OutputReceiver, OutputSender},
         runtime::RuntimeStorage,
         teensy::{
-            FlashStateStore, SystickClock, UartMidiBus, UsbMidiBus,
+            SystickClock, UartMidiBus, UsbMidiBus,
             hardware::{handle_buttons_gpio3_interrupt, handle_buttons_gpio4_interrupt, handle_encoder_interrupt},
             midi::Bus,
         },
@@ -43,6 +43,7 @@ mod app {
     pub type MidiReceiver = OutputReceiver;
 
     static STORAGE: StaticCell<RuntimeStorage> = StaticCell::new();
+    static CLOCK: ClockShared = ClockShared::new();
 
     const HEAP_SIZE: usize = 1024;
     const MIDI_BAUD: u32 = 31250;
@@ -201,6 +202,7 @@ mod app {
         let uart_bus = UartMidiBus::new(
             prepare_uart(lpuart8, pins.p20, pins.p21),
             core_sender.clone(),
+            &CLOCK,
         );
 
         let enc_sender = core_sender.clone();
@@ -221,7 +223,7 @@ mod app {
             Local {
                 tx_bus: Bus::Usb(usb_bus),
                 led: board::led(&mut gpio2, pins.p13),
-                core: Core::new(output_sender.clone()),
+                core: Core::with_clock(output_sender.clone(), &CLOCK),
                 shift_btn,
                 button1,
                 button2,
@@ -300,7 +302,7 @@ mod app {
             receiver,
             output,
             ui_writer,
-            &FlashStateStore,
+            &CLOCK,
         )
         .await
     }

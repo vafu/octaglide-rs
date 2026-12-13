@@ -7,6 +7,7 @@ use teensy4_bsp::{hal::lpuart::Status, ral};
 
 use crate::{
     app::MidiUart,
+    core::ClockShared,
     app_event::AppSender,
     midi::{MidiBus, log_midi},
     teensy::usb::UsbMidiBus,
@@ -32,13 +33,15 @@ pub struct UartMidiBus {
     rx_buf: Deque<u8, MIDI_BUF_SIZE>,
 
     app_sender: AppSender,
+    clock: &'static ClockShared,
 }
 
 impl UartMidiBus {
-    pub fn new(uart: MidiUart, app_sender: AppSender) -> Self {
+    pub fn new(uart: MidiUart, app_sender: AppSender, clock: &'static ClockShared) -> Self {
         Self {
             uart,
             app_sender,
+            clock,
             tx_ctx: None,
             tx_buf: Deque::new(),
             rx_ctx: ReceiverContext::new(),
@@ -62,6 +65,20 @@ impl UartMidiBus {
 
                 match MidiMsg::from_midi_with_context(slice, &mut self.rx_ctx) {
                     Ok((msg, len)) => {
+                        // Clock ticks are folded into the shared clock here, so
+                        // 24-PPQN traffic never enters (and overflows) the app
+                        // queue. Only transport changes reach the core.
+                        if let MidiMsg::SystemRealTime { msg } = &msg {
+                            match msg {
+                                midi_msg::SystemRealTimeMsg::TimingClock => self.clock.tick(),
+                                midi_msg::SystemRealTimeMsg::Start => self.clock.start(),
+                                midi_msg::SystemRealTimeMsg::Continue => self.clock.continue_(),
+                                midi_msg::SystemRealTimeMsg::Stop => self.clock.stop(),
+                                _ => {}
+                            }
+                            self.drain_rx_queue(len);
+                            continue;
+                        }
                         if let Err(e) = self.app_sender.try_send(crate::app_event::AppEvent::Midi(msg)) {
                             log::error!("[MidiBus:CoreIn] {:?}", e);
                         }

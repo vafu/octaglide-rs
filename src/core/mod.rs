@@ -8,7 +8,6 @@ mod modulator;
 mod notes;
 mod routing;
 mod scales;
-mod state;
 mod tempo;
 mod voice;
 
@@ -34,8 +33,7 @@ pub use self::routing::{Kind, LABELS, Routes, lane_cc};
 #[cfg(test)]
 pub use self::routing::{PATCH, ROUTES};
 pub use self::scales::{FixedName, MAX_NAME};
-pub use self::state::{STATE_BYTES, STATE_VERSION, crc32};
-pub use self::tempo::{ClockKind, ClockState};
+pub use self::tempo::{ClockKind, ClockShared, ClockState};
 
 #[cfg(target_os = "none")]
 pub(crate) use control::normalize_adc_10bit;
@@ -86,6 +84,7 @@ pub struct Core {
     output: OutputSender,
     scales: scales::ScaleLibrary,
     clock: tempo::MidiClock,
+    clock_source: Option<&'static tempo::ClockShared>,
 }
 
 /// Whether Core acted on an input.

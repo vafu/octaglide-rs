@@ -112,7 +112,7 @@ fn activity_only_tick_does_not_rewrite_the_display() {
 }
 
 #[test]
-fn animation_publishes_on_the_eighth_tick() {
+fn animation_publishes_at_15_fps() {
     use crate::runtime::CoreLoop;
     block_on(async {
         let storage: &'static mut RuntimeStorage = Box::leak(Box::new(RuntimeStorage::new()));
@@ -125,7 +125,7 @@ fn animation_publishes_on_the_eighth_tick() {
         loop_state.publish();
         let _ = handles.ui_reader.try_read().expect("initial publish");
 
-        for _ in 0..7 {
+        for _ in 0..12 {
             loop_state.tick(5).await;
             while handles.output_receiver.try_recv().is_ok() {}
         }
@@ -137,7 +137,7 @@ fn animation_publishes_on_the_eighth_tick() {
         loop_state.tick(5).await;
         assert!(
             handles.ui_reader.try_read().is_some(),
-            "the eighth tick publishes animation"
+            "the 13th tick publishes animation"
         );
     });
 }

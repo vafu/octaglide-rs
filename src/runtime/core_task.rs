@@ -4,18 +4,17 @@ use futures::future::Either;
 
 use crate::{
     app_event::{AppEvent, AppReceiver},
-    core::{Clock, Core, Routed},
+    core::{Clock, ClockShared, Core, Routed},
     midi::MidiController,
     output::{OutputMessage, OutputSender},
-    runtime::state::{Persist, StateStore},
     ui::{Controller, UiWriter},
 };
 
 /// Milliseconds between animation ticks.
 pub const TICK_MS: u32 = 5;
 
-/// Redraw the animated display at most once every this many ticks.
-const ANIMATION_DIVISOR: u8 = 8;
+/// Redraw the animated display at most once every this many ticks (15 fps).
+const ANIMATION_DIVISOR: u8 = 13;
 
 /// Core's event loop: dispatch one input, then publish UI status.
 ///
@@ -130,11 +129,10 @@ pub async fn run_core<C: Clock>(
     mut receiver: AppReceiver,
     mut output: OutputSender,
     ui_writer: UiWriter,
-    store: &'static dyn StateStore,
+    clock: &'static ClockShared,
 ) -> ! {
     let mut ui = Controller::new(ui_writer);
-    let midi = MidiController::new();
-    let mut persist = Persist::new(store, core);
+    let midi = MidiController::with_clock(clock);
     let mut loop_state = CoreLoop::new(core, &mut ui, &midi, &mut output);
     loop_state.publish();
     let mut last_tick = C::now_ms();
@@ -148,7 +146,6 @@ pub async fn run_core<C: Clock>(
                 if let Ok(event) = event {
                     let now = C::now_ms();
                     loop_state.event(event, now).await;
-                    persist.poll(loop_state.core, now);
                 }
             }
             Either::Right((_, _)) => {
@@ -156,7 +153,6 @@ pub async fn run_core<C: Clock>(
                 let delta = now.wrapping_sub(last_tick);
                 last_tick = now;
                 loop_state.tick(delta).await;
-                persist.poll(loop_state.core, now);
             }
         }
     }

@@ -5,7 +5,7 @@ use crate::output::{OutputMessage, OutputSender};
 use super::consumers::{Glider, ModLaneConsumer, Noop, Octave, Quantizer, SlotConsumer};
 use super::routing::{Kind, PATCH, ROUTES};
 use super::scales::ScaleLibrary;
-use super::tempo::{ClockSource, MidiClock};
+use super::tempo::{ClockShared, ClockSource, MidiClock};
 use super::{
     Core, HeldNotes, Input, MAX_VOICES, NoteKind, NoteTransition, OutputEvents, Slot, Voice,
     VoiceId,
@@ -14,6 +14,15 @@ use super::{
 /// Core owns the scale catalog and the voice consumers.
 impl Core {
     pub fn new(output: OutputSender) -> Self {
+        Self::build(output, None)
+    }
+
+    /// Builds a core that follows the hardware clock without per-tick events.
+    pub fn with_clock(output: OutputSender, clock: &'static ClockShared) -> Self {
+        Self::build(output, Some(clock))
+    }
+
+    fn build(output: OutputSender, clock_source: Option<&'static ClockShared>) -> Self {
         let mut voices = Vec::new();
         for index in 0..MAX_VOICES {
             let id = VoiceId(index as u8);
@@ -37,6 +46,7 @@ impl Core {
             output,
             scales,
             clock: MidiClock::new(),
+            clock_source,
         }
     }
 
@@ -114,7 +124,15 @@ impl Core {
 
     /// Advances every timed consumer by one tick.
     pub async fn advance(&mut self, delta_ms: u32) {
-        self.clock.advance(delta_ms);
+        if let Some(shared) = self.clock_source {
+            if self.clock.sync(shared.snapshot(), delta_ms) {
+                for voice in self.voices.iter_mut() {
+                    voice.reset_clock();
+                }
+            }
+        } else {
+            self.clock.advance(delta_ms);
+        }
         let clock = self.clock.state();
         let mut out = OutputEvents::new();
         for voice in self.voices.iter_mut() {

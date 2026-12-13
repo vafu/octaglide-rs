@@ -108,3 +108,7 @@ opt-level = "z"     # Optimize for size
 # The ITCM text region is only 192 KiB; size optimisation keeps the
 # firmware inside it.
 opt-level = "s"
+
+[[example]]
+name = "clock_sender"
+required-features = ["host"]

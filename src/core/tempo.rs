@@ -1,5 +1,7 @@
 //! Musical time: tempo, transport, and the MIDI clock that derives it.
 
+use core::sync::atomic::{AtomicU32, AtomicU8, Ordering};
+
 /// MIDI timing clocks per quarter note.
 pub const MIDI_PPQN: u32 = 24;
 
@@ -39,6 +41,71 @@ impl ClockState {
     }
 }
 
+/// Shared hardware-clock position.
+///
+/// The MIDI transport writes this as clock bytes arrive; the core reads a
+/// snapshot once per tick. Moving the tick stream out of the event channel
+/// keeps 24-PPQN traffic from crowding out notes, controls, and buttons.
+#[derive(Debug)]
+pub struct ClockShared {
+    ticks: AtomicU32,
+    running: AtomicU8,
+    generation: AtomicU32,
+}
+
+/// One consistent read of [`ClockShared`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ClockSnapshot {
+    /// Ticks since the last Start.
+    pub ticks: u32,
+    pub running: bool,
+    /// Incremented by Start so the core can rebase and reset lanes.
+    pub generation: u32,
+}
+
+impl ClockShared {
+    pub const fn new() -> Self {
+        Self {
+            ticks: AtomicU32::new(0),
+            running: AtomicU8::new(0),
+            generation: AtomicU32::new(0),
+        }
+    }
+
+    pub fn tick(&self) {
+        self.ticks.fetch_add(1, Ordering::Relaxed);
+        self.running.store(1, Ordering::Release);
+    }
+
+    pub fn start(&self) {
+        self.ticks.store(0, Ordering::Relaxed);
+        self.running.store(1, Ordering::Release);
+        self.generation.fetch_add(1, Ordering::AcqRel);
+    }
+
+    pub fn continue_(&self) {
+        self.running.store(1, Ordering::Release);
+    }
+
+    pub fn stop(&self) {
+        self.running.store(0, Ordering::Release);
+    }
+
+    pub fn snapshot(&self) -> ClockSnapshot {
+        ClockSnapshot {
+            ticks: self.ticks.load(Ordering::Acquire),
+            running: self.running.load(Ordering::Acquire) != 0,
+            generation: self.generation.load(Ordering::Acquire),
+        }
+    }
+}
+
+impl Default for ClockShared {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 /// Where musical time comes from.
 ///
 /// Consumers never call this directly; `Core` snapshots it into a
@@ -63,6 +130,10 @@ pub struct MidiClock {
     transport_seen: bool,
     ticks: u32,
     elapsed_ms: u32,
+    /// Last shared-clock generation, used to notice a transport Start.
+    generation: u32,
+    /// Last absolute tick count read from the shared clock.
+    last_ticks: u32,
 }
 
 impl MidiClock {
@@ -74,6 +145,8 @@ impl MidiClock {
             transport_seen: false,
             ticks: 0,
             elapsed_ms: 0,
+            generation: 0,
+            last_ticks: 0,
         }
     }
 
@@ -108,6 +181,46 @@ impl MidiClock {
                 self.transport_seen = true;
             }
         }
+    }
+
+    /// Pulls the shared clock position into the tempo estimate.
+    ///
+    /// Returns true when a Start was observed, so the caller can reset lanes.
+    pub fn sync(&mut self, snapshot: ClockSnapshot, delta_ms: u32) -> bool {
+        if snapshot.generation != self.generation {
+            self.generation = snapshot.generation;
+            self.last_ticks = snapshot.ticks;
+            self.ticks = 0;
+            self.elapsed_ms = 0;
+            self.beats = 0.0;
+            self.running = snapshot.running;
+            self.transport_seen = true;
+            return true;
+        }
+
+        let delta = snapshot.ticks.wrapping_sub(self.last_ticks);
+        self.last_ticks = snapshot.ticks;
+        self.running = snapshot.running;
+        self.beats = snapshot.ticks as f32 / MIDI_PPQN as f32;
+        if !self.running {
+            return false;
+        }
+        self.ticks = self.ticks.saturating_add(delta);
+        self.elapsed_ms = self.elapsed_ms.saturating_add(delta_ms);
+        if self.elapsed_ms >= 250 {
+            if self.ticks > 0 {
+                let bpm =
+                    self.ticks as f32 * 60_000.0 / (MIDI_PPQN as f32 * self.elapsed_ms as f32);
+                self.bpm = if self.bpm > 0.0 {
+                    (self.bpm + bpm) * 0.5
+                } else {
+                    bpm
+                };
+            }
+            self.ticks = 0;
+            self.elapsed_ms = 0;
+        }
+        false
     }
 
     /// Folds wall time into the tempo estimate; call once per core tick.
@@ -151,6 +264,43 @@ impl ClockSource for MidiClock {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn shared_clock_updates_tempo_and_beats() {
+        let mut clock = MidiClock::new();
+        assert!(!clock.sync(
+            ClockSnapshot {
+                ticks: 12,
+                running: true,
+                generation: 0,
+            },
+            250
+        ));
+        assert!((clock.bpm() - 120.0).abs() < 1.0, "bpm {}", clock.bpm());
+        assert!((clock.state().beats - 0.5).abs() < 1e-6);
+    }
+
+    #[test]
+    fn a_start_generation_rebases_the_position() {
+        let mut clock = MidiClock::new();
+        clock.sync(
+            ClockSnapshot {
+                ticks: 48,
+                running: true,
+                generation: 0,
+            },
+            5,
+        );
+        assert!(clock.sync(
+            ClockSnapshot {
+                ticks: 0,
+                running: true,
+                generation: 1,
+            },
+            5
+        ));
+        assert_eq!(clock.state().beats, 0.0);
+    }
 
     #[test]
     fn starts_without_a_clock() {

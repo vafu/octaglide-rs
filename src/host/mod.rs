@@ -4,7 +4,6 @@ mod clock;
 mod display;
 mod input;
 mod midi;
-mod state;
 
 use std::time::Instant;
 
@@ -17,7 +16,7 @@ use tokio::task::LocalSet;
 
 use crate::{
     app_event::{AppEvent, AppSender},
-    core::Core,
+    core::{ClockShared, Core},
     runtime::{RuntimeStorage, run_buttons, run_core, run_midi_dispatch},
     ui::{ButtonSender, UiEvent},
 };
@@ -30,6 +29,7 @@ use self::{
 };
 
 static STORAGE: StaticCell<RuntimeStorage> = StaticCell::new();
+static CLOCK: ClockShared = ClockShared::new();
 
 /// Runs the host application.
 pub fn run() -> ! {
@@ -49,7 +49,7 @@ pub fn run() -> ! {
 async fn application() {
     let handles = STORAGE.init(RuntimeStorage::new()).split();
     let core: &'static mut Core =
-        Box::leak(Box::new(Core::new(handles.output_sender.clone())));
+        Box::leak(Box::new(Core::with_clock(handles.output_sender.clone(), &CLOCK)));
     let midi: &'static mut HostMidiBus = Box::leak(Box::new(HostMidiBus::new("octaglide", "octaglide-in", handles.app_sender.clone())));
     let mut display = HostDisplay::new();
     let mut input = HostInput::new();
@@ -60,16 +60,12 @@ async fn application() {
     let ui_reader = handles.ui_reader;
     let receiver = handles.app_receiver;
 
-    let state_path = std::env::var("OCTAGLIDE_STATE")
-        .unwrap_or_else(|_| ".octaglide-state".to_owned());
-    let store: &'static dyn crate::runtime::StateStore =
-        Box::leak(Box::new(state::FileStateStore::new(state_path)));
     let core_task = run_core::<TokioClock>(
         core,
         receiver,
         handles.output_sender.clone(),
         handles.ui_writer.clone(),
-        store,
+        &CLOCK,
     );
     let button_task = run_buttons::<TokioClock>(handles.button_receiver, handles.app_sender.clone());
     let midi_task =
@@ -79,22 +75,16 @@ async fn application() {
     tokio::task::spawn_local(button_task);
     tokio::task::spawn_local(midi_task);
 
-    // Host clock: Space starts the transport and this task emits 24 PPQN.
+    // Host clock: Space starts the transport and this task advances the
+    // shared clock. Nothing goes through the app queue at 24 PPQN.
     let transport = std::rc::Rc::new(std::cell::Cell::new(false));
     let clock_transport = transport.clone();
-    let mut clock_sender = handles.app_sender.clone();
     tokio::task::spawn_local(async move {
         let mut ticker = tokio::time::interval(std::time::Duration::from_micros(20_833));
         loop {
             ticker.tick().await;
             if clock_transport.get() {
-                clock_sender
-                    .try_send(crate::app_event::AppEvent::Midi(
-                        midi_msg::MidiMsg::SystemRealTime {
-                            msg: midi_msg::SystemRealTimeMsg::TimingClock,
-                        },
-                    ))
-                    .ok();
+                CLOCK.tick();
             }
         }
     });
