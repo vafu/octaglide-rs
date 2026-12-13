@@ -83,7 +83,7 @@ fn midi_cc_republishes_the_selected_consumer() {
 }
 
 /// Regression: a single tick that only moves playback state must not rewrite
-/// the display. `CoreLoop` republishes animation only every seventh tick, so a
+/// the display. `CoreLoop` republishes animation only every thirteenth tick, so a
 /// single tick stays silent.
 #[test]
 fn activity_only_tick_does_not_rewrite_the_display() {
@@ -124,7 +124,7 @@ fn animation_publishes_at_15_fps() {
         loop_state.publish();
         let _ = handles.ui_reader.try_read().expect("initial publish");
 
-        for _ in 0..6 {
+        for _ in 0..12 {
             loop_state.tick(5).await;
             while handles.output_receiver.try_recv().is_ok() {}
         }
@@ -136,7 +136,7 @@ fn animation_publishes_at_15_fps() {
         loop_state.tick(5).await;
         assert!(
             handles.ui_reader.try_read().is_some(),
-            "the 7th tick publishes animation"
+            "the 13th tick publishes animation"
         );
     });
 }
@@ -180,11 +180,9 @@ fn clock_is_consumed_and_republishes_status() {
 
         assert!(matches!(
             handles.output_receiver.try_recv(),
-            Ok(crate::output::OutputMessage::Raw(
-                MidiMsg::SystemRealTime {
-                    msg: midi_msg::SystemRealTimeMsg::TimingClock
-                }
-            ))
+            Ok(crate::output::OutputMessage::Raw(MidiMsg::SystemRealTime {
+                msg: midi_msg::SystemRealTimeMsg::TimingClock
+            }))
         ));
         assert!(handles.ui_reader.try_read().is_some());
     });

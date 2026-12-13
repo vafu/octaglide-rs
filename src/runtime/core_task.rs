@@ -13,8 +13,8 @@ use crate::{
 /// Milliseconds between animation ticks.
 pub const TICK_MS: u32 = crate::core::DEFAULT_TICK_MS;
 
-/// Redraw the animated display at 15 fps (7 x 10 ms).
-const ANIMATION_DIVISOR: u8 = 7;
+/// Redraw the animated display at 15 fps (13 x 5 ms).
+const ANIMATION_DIVISOR: u8 = 13;
 
 /// Core's event loop: dispatch one input, then publish UI status.
 ///
@@ -54,9 +54,10 @@ impl<'a> CoreLoop<'a> {
         let status = self.core.status(selected.voice, selected.slot());
         let mut lanes = [None; 4];
         for (lane, snapshot) in lanes.iter_mut().enumerate() {
-            *snapshot = self
-                .core
-                .snapshot(selected.voice, crate::core::Slot::of(selected.section, lane as u8));
+            *snapshot = self.core.snapshot(
+                selected.voice,
+                crate::core::Slot::of(selected.section, lane as u8),
+            );
         }
         self.ui.publish(status, lanes);
     }
@@ -79,7 +80,12 @@ impl<'a> CoreLoop<'a> {
                             if self.output.is_full() {
                                 crate::output::note_full();
                             }
-                            if self.output.send(OutputMessage::Raw(msg.clone())).await.is_err() {
+                            if self
+                                .output
+                                .send(OutputMessage::Raw(msg.clone()))
+                                .await
+                                .is_err()
+                            {
                                 log::warn!("output channel closed (raw routed)");
                             }
                         }

@@ -10,11 +10,8 @@
 
 use std::{sync::Arc, time::Duration};
 
+use ringbuf::{HeapProd, traits::Producer};
 use std::sync::atomic::AtomicU64;
-use ringbuf::{
-    HeapProd,
-    traits::Producer,
-};
 
 /// Samples per second emitted to the display ring.
 pub const SAMPLE_HZ: u32 = 250;
@@ -48,7 +45,6 @@ impl DataPoint {
         is_duplicate: false,
         is_real: false,
     };
-
 }
 
 /// One sampled value handed to the UI.
@@ -102,10 +98,7 @@ pub fn peek(latest: &Latest) -> DataPoint {
 /// Clearing is what makes the flag a marker for a single sampling instant
 /// rather than a permanent property of the value.
 pub fn take(latest: &Latest) -> DataPoint {
-    let previous = decode(
-        latest
-            .fetch_and(0xFFFF_FFFF, std::sync::atomic::Ordering::Relaxed),
-    );
+    let previous = decode(latest.fetch_and(0xFFFF_FFFF, std::sync::atomic::Ordering::Relaxed));
     DataPoint {
         value: previous.value,
         is_duplicate: previous.is_duplicate,
@@ -152,7 +145,14 @@ mod tests {
     #[test]
     fn emits_one_point_per_tick_regardless_of_input() {
         let (mut acq, latest, mut output) = stage();
-        publish(&latest, DataPoint { value: 10.0, is_duplicate: false, is_real: false });
+        publish(
+            &latest,
+            DataPoint {
+                value: 10.0,
+                is_duplicate: false,
+                is_real: false,
+            },
+        );
 
         acq.tick();
         acq.tick();
@@ -169,21 +169,59 @@ mod tests {
     #[test]
     fn a_new_value_is_picked_up_on_the_next_tick() {
         let (mut acq, latest, mut output) = stage();
-        publish(&latest, DataPoint { value: 1.0, is_duplicate: false, is_real: false });
+        publish(
+            &latest,
+            DataPoint {
+                value: 1.0,
+                is_duplicate: false,
+                is_real: false,
+            },
+        );
         acq.tick();
-        publish(&latest, DataPoint { value: 2.0, is_duplicate: false, is_real: false });
+        publish(
+            &latest,
+            DataPoint {
+                value: 2.0,
+                is_duplicate: false,
+                is_real: false,
+            },
+        );
         acq.tick();
 
         let points: Vec<_> = std::iter::from_fn(|| output.try_pop()).collect();
-        assert_eq!(points.iter().map(|p| p.value).collect::<Vec<_>>(), vec![1.0, 2.0]);
+        assert_eq!(
+            points.iter().map(|p| p.value).collect::<Vec<_>>(),
+            vec![1.0, 2.0]
+        );
     }
 
     #[test]
     fn only_the_newest_value_between_ticks_is_seen() {
         let (mut acq, latest, mut output) = stage();
-        publish(&latest, DataPoint { value: 1.0, is_duplicate: false, is_real: false });
-        publish(&latest, DataPoint { value: 2.0, is_duplicate: false, is_real: false });
-        publish(&latest, DataPoint { value: 3.0, is_duplicate: false, is_real: false });
+        publish(
+            &latest,
+            DataPoint {
+                value: 1.0,
+                is_duplicate: false,
+                is_real: false,
+            },
+        );
+        publish(
+            &latest,
+            DataPoint {
+                value: 2.0,
+                is_duplicate: false,
+                is_real: false,
+            },
+        );
+        publish(
+            &latest,
+            DataPoint {
+                value: 3.0,
+                is_duplicate: false,
+                is_real: false,
+            },
+        );
         acq.tick();
 
         let points: Vec<_> = std::iter::from_fn(|| output.try_pop()).collect();
@@ -204,13 +242,30 @@ mod tests {
     #[test]
     fn each_tick_takes_the_value_current_at_that_moment() {
         let (mut acq, latest, mut output) = stage();
-        publish(&latest, DataPoint { value: 5.0, is_duplicate: false, is_real: false });
+        publish(
+            &latest,
+            DataPoint {
+                value: 5.0,
+                is_duplicate: false,
+                is_real: false,
+            },
+        );
         acq.tick();
-        publish(&latest, DataPoint { value: 9.0, is_duplicate: false, is_real: false });
+        publish(
+            &latest,
+            DataPoint {
+                value: 9.0,
+                is_duplicate: false,
+                is_real: false,
+            },
+        );
         acq.tick();
 
         let points: Vec<_> = std::iter::from_fn(|| output.try_pop()).collect();
-        assert_eq!(points.iter().map(|p| p.value).collect::<Vec<_>>(), vec![5.0, 9.0]);
+        assert_eq!(
+            points.iter().map(|p| p.value).collect::<Vec<_>>(),
+            vec![5.0, 9.0]
+        );
     }
 
     #[test]
@@ -218,7 +273,14 @@ mod tests {
         let latest = latest_slot();
         let (out_prod, _out_cons) = HeapRb::new(2).split();
         let mut acq = Acquisition::new(latest.clone(), out_prod);
-        publish(&latest, DataPoint { value: 1.0, is_duplicate: false, is_real: false });
+        publish(
+            &latest,
+            DataPoint {
+                value: 1.0,
+                is_duplicate: false,
+                is_real: false,
+            },
+        );
 
         assert!(acq.tick());
         assert!(acq.tick());
@@ -267,15 +329,32 @@ mod tests {
     #[test]
     fn published_points_are_real_once() {
         let latest = latest_slot();
-        publish(&latest, DataPoint { value: 5.0, is_duplicate: false, is_real: false });
-        assert!(take(&latest).is_real, "a published event marks the next sample real");
+        publish(
+            &latest,
+            DataPoint {
+                value: 5.0,
+                is_duplicate: false,
+                is_real: false,
+            },
+        );
+        assert!(
+            take(&latest).is_real,
+            "a published event marks the next sample real"
+        );
         assert!(!take(&latest).is_real, "the flag is one-shot");
     }
 
     #[test]
     fn a_held_sample_is_not_real() {
         let (mut acq, latest, mut output) = stage();
-        publish(&latest, DataPoint { value: 7.0, is_duplicate: false, is_real: false });
+        publish(
+            &latest,
+            DataPoint {
+                value: 7.0,
+                is_duplicate: false,
+                is_real: false,
+            },
+        );
         acq.tick(); // sees the event
         acq.tick(); // held, no new event
         let points: Vec<_> = std::iter::from_fn(|| output.try_pop()).collect();

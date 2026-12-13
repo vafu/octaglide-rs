@@ -3,7 +3,7 @@
 use core::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 
 /// Default core tick. Runtime-adjustable for hardware limit testing.
-pub const DEFAULT_TICK_MS: u32 = 10;
+pub const DEFAULT_TICK_MS: u32 = 5;
 
 static TICK_MS: AtomicU32 = AtomicU32::new(DEFAULT_TICK_MS);
 static LANE_HIRES: AtomicBool = AtomicBool::new(false);
