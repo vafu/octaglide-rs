@@ -3,7 +3,7 @@
 use embedded_graphics::{
     pixelcolor::BinaryColor,
     prelude::*,
-    primitives::{Line, PrimitiveStyle, Rectangle},
+    primitives::{Circle, Line, PrimitiveStyle, Rectangle},
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -36,10 +36,7 @@ where
 
     // A hairline keeps the strip visually separate from the bars.
     Line::new(
-        Point::new(
-            rect.top_left.x + rect.size.width as i32 - 1,
-            rect.top_left.y,
-        ),
+        Point::new(rect.top_left.x + rect.size.width as i32 - 1, rect.top_left.y),
         Point::new(
             rect.top_left.x + rect.size.width as i32 - 1,
             rect.top_left.y + height - 1,
@@ -52,56 +49,47 @@ where
     match global {
         GlobalGlyph::None => {}
         GlobalGlyph::Usb => {
-            // A 3x3 "U": two uprights joined at the base.
-            Line::new(Point::new(x, top), Point::new(x, top + 1))
+            // A "U": two uprights joined at the base.
+            Line::new(Point::new(x, top), Point::new(x, top + 3))
                 .into_styled(stroke)
                 .draw(display)?;
-            Line::new(Point::new(x + 2, top), Point::new(x + 2, top + 1))
+            Line::new(Point::new(x + 4, top), Point::new(x + 4, top + 3))
                 .into_styled(stroke)
                 .draw(display)?;
-            Line::new(Point::new(x, top + 2), Point::new(x + 2, top + 2))
+            Line::new(Point::new(x, top + 3), Point::new(x + 4, top + 3))
                 .into_styled(stroke)
                 .draw(display)?;
         }
     }
 
-    let bottom = rect.top_left.y + height - 6;
+    let bottom = rect.top_left.y + height - 7;
     match context {
         ContextGlyph::None => {}
         ContextGlyph::Once => {
-            // A 3x3 play triangle.
-            let points = [
-                Point::new(x, bottom),
-                Point::new(x, bottom + 2),
-                Point::new(x + 2, bottom + 1),
-                Point::new(x, bottom),
-            ];
-            for pair in points.windows(2) {
-                Line::new(pair[0], pair[1])
-                    .into_styled(stroke)
-                    .draw(display)?;
-            }
+            // A play-once triangle.
+            Line::new(Point::new(x, bottom), Point::new(x, bottom + 4))
+                .into_styled(stroke)
+                .draw(display)?;
+            Line::new(Point::new(x, bottom + 4), Point::new(x + 4, bottom + 2))
+                .into_styled(stroke)
+                .draw(display)?;
+            Line::new(Point::new(x + 4, bottom + 2), Point::new(x, bottom))
+                .into_styled(stroke)
+                .draw(display)?;
         }
         ContextGlyph::Loop => {
-            // A 3x3 loop: a square with a missing corner.
-            let points = [
-                Point::new(x, bottom + 2),
-                Point::new(x, bottom),
-                Point::new(x + 2, bottom),
-                Point::new(x + 2, bottom + 1),
-            ];
-            for pair in points.windows(2) {
-                Line::new(pair[0], pair[1])
-                    .into_styled(stroke)
-                    .draw(display)?;
-            }
+            Circle::new(Point::new(x, bottom), 5)
+                .into_styled(stroke)
+                .draw(display)?;
         }
         ContextGlyph::Free => {
-            // A 3x2 zigzag, standing in for a free-running wave.
+            // A small zigzag, standing in for a free-running wave.
             let points = [
-                Point::new(x, bottom + 2),
-                Point::new(x + 1, bottom),
-                Point::new(x + 2, bottom + 2),
+                Point::new(x, bottom + 3),
+                Point::new(x + 1, bottom + 1),
+                Point::new(x + 2, bottom + 3),
+                Point::new(x + 3, bottom + 1),
+                Point::new(x + 4, bottom + 3),
             ];
             for pair in points.windows(2) {
                 Line::new(pair[0], pair[1])

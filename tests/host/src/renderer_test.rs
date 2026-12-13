@@ -247,7 +247,7 @@ fn turing_draws_one_bar_and_one_dot_per_stage() {
     // the centre, so probe the top of the ring.
     let dot_lit = |x: i32| (41..=45).any(|y| display.pixels[(y * 128 + x) as usize]);
     for stage in 0..8 {
-        let x = 10 + stage * 14 + 7;
+        let x = 8 + stage * 15 + 7;
         assert!(dot_lit(x), "stage {stage} dot is drawn");
     }
     assert!(display.lit_pixels() > 0);
@@ -282,7 +282,7 @@ fn turing_hollow_dot_is_a_square() {
     // The ring is rounded: edges are lit, the corners are clipped, and the
     // inside stays hollow.
     let lit = |x: i32, y: i32| display.pixels[(y * 128 + x) as usize];
-    let cx = 17; // centre of stage 0
+    let cx = 15; // centre of stage 0
     let cy = 43;
     assert!(lit(cx - 1, cy - 2), "top edge is lit");
     assert!(lit(cx + 1, cy - 2), "top edge is lit");
@@ -322,7 +322,7 @@ fn turing_bars_start_at_the_window_floor() {
     draw_snapshot(&mut display, &snapshot).expect("Turing stages draw");
 
     // Floor is at bottom/127 of the plot; below it only the dots remain.
-    let stage_x = 17;
+    let stage_x = 15;
     let below_floor = (30..=38).any(|y| display.pixels[(y * 128 + stage_x) as usize]);
     assert!(!below_floor, "no bar is drawn below the window floor");
 }

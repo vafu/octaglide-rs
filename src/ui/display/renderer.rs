@@ -15,7 +15,7 @@ use crate::ui::{
 };
 
 /// Glyph strip down the left edge: global state on top, context at the bottom.
-const STRIP_W: i32 = 10;
+const STRIP_W: i32 = 8;
 /// Bars and body start after the strip.
 const LEFT: i32 = STRIP_W;
 const WIDTH: u32 = 128 - STRIP_W as u32;

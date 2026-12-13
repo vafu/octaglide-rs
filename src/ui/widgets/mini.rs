@@ -41,10 +41,13 @@ where
 {
     let stroke = PrimitiveStyle::with_stroke(BinaryColor::On, 1);
     let fill = PrimitiveStyle::with_fill(BinaryColor::On);
-    let left = rect.top_left.x;
-    let top = rect.top_left.y;
-    let width = rect.size.width as i32;
-    let height = rect.size.height as i32;
+    // Keep a margin around every preview so it never touches the cell edges.
+    let pad_x = 2;
+    let pad_y = 1;
+    let left = rect.top_left.x + pad_x;
+    let top = rect.top_left.y + pad_y;
+    let width = rect.size.width as i32 - 2 * pad_x;
+    let height = rect.size.height as i32 - 2 * pad_y;
     let center_y = top + height / 2;
 
     match state {
@@ -63,8 +66,7 @@ where
             .draw(display)?;
         }
         MiniState::Lfo { shape } => {
-            // Two pixels of margin so the wave never touches the cell edges.
-            let span = (height - 4) as f32;
+            let span = (height - 2) as f32;
             let position = shape as f32 / 127.0 * 3.0;
             let to_y = |x: i32| {
                 let phase = x as f32 / (width - 1).max(1) as f32;
@@ -124,7 +126,7 @@ where
             };
             let span = (height - 2) as f32;
             let to_y = |x: i32| {
-                let sample = (x as u32 * 127 / (width - 1).max(1) as u32);
+                let sample = x as u32 * 127 / (width - 1).max(1) as u32;
                 let level = crate::ui::envelope_plot_level(&params, sample);
                 top + 1 + (span * (1.0 - level)) as i32
             };
