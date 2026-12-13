@@ -15,9 +15,9 @@ pub use controller::{Controller, UiEvent};
 pub use display::draw_snapshot;
 pub use encoder::EncoderDecoder;
 pub(crate) use envelope_plot::{envelope_plot_level, lfo_plot_level};
-pub(crate) use turing_plot::turing_plot_level;
 pub use section::Section;
 pub use selection::Selection;
+pub(crate) use turing_plot::turing_plot_level;
 
 #[cfg(test)]
 mod test;
@@ -55,14 +55,23 @@ pub enum ShapeUi {
     Passthrough,
 }
 
+impl ShapeUi {
+    /// Samples this shape's plot at horizontal pixel `x`.
+    pub fn level_at(&self, x: u32) -> f32 {
+        match self {
+            Self::Envelope(envelope) => envelope_plot_level(envelope, x),
+            Self::Lfo(lfo) => lfo_plot_level(lfo, x),
+            Self::Turing(turing) => turing_plot_level(turing, x),
+            Self::Passthrough => 0.5,
+        }
+    }
+}
+
 /// The Turing buffer and window the display plots.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct TuringParams {
-    pub register: u32,
-    pub step: u8,
-    pub length: u8,
-    pub span: u8,
-    pub bottom: u8,
+    pub history: [u8; crate::core::HISTORY_LEN],
+    pub history_len: u8,
 }
 
 /// The consumer model the display renders.
@@ -77,8 +86,11 @@ pub enum UiModel {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct QuantizerUi {
     pub root: &'static str,
-    pub bank: &'static str,
-    pub scale: FixedName<MAX_NAME>,
+    pub bank_short: &'static str,
+    pub scale_short: FixedName<MAX_NAME>,
+    pub notes: u16,
+    pub root_pc: u8,
+    pub microtonal: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]

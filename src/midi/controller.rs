@@ -1,20 +1,33 @@
 use heapless::Vec;
 use midi_msg::{Channel, ChannelVoiceMsg, ControlChange, MidiMsg};
 
-use crate::core::{Input, NoteKind, NoteTransition, VoiceId, lane_cc};
-
-const CHANNEL_ROUTES: [(Channel, VoiceId); 8] = [
-    (Channel::Ch1, VoiceId(0)),
-    (Channel::Ch2, VoiceId(1)),
-    (Channel::Ch3, VoiceId(2)),
-    (Channel::Ch4, VoiceId(3)),
-    (Channel::Ch5, VoiceId(0)),
-    (Channel::Ch6, VoiceId(1)),
-    (Channel::Ch7, VoiceId(2)),
-    (Channel::Ch8, VoiceId(3)),
-];
+use crate::core::{Input, NoteTransition, VoiceId, lane_cc};
 
 const OUTPUT_CHANNELS: [Channel; 4] = [Channel::Ch1, Channel::Ch2, Channel::Ch3, Channel::Ch4];
+
+/// Input channels 1-4 map to voices 0-3; channels 5-8 mirror them.
+const fn channel_index(channel: Channel) -> Option<usize> {
+    match channel {
+        Channel::Ch1 => Some(0),
+        Channel::Ch2 => Some(1),
+        Channel::Ch3 => Some(2),
+        Channel::Ch4 => Some(3),
+        Channel::Ch5 => Some(4),
+        Channel::Ch6 => Some(5),
+        Channel::Ch7 => Some(6),
+        Channel::Ch8 => Some(7),
+        _ => None,
+    }
+}
+
+const fn output_channel(voice: VoiceId) -> Option<Channel> {
+    let index = voice.0 as usize;
+    if index < OUTPUT_CHANNELS.len() {
+        Some(OUTPUT_CHANNELS[index])
+    } else {
+        None
+    }
+}
 
 /// One semantic output encoded for the wire.
 ///
@@ -40,39 +53,19 @@ impl MidiController {
             | MidiMsg::RunningChannelVoice { channel, msg } => (*channel, msg),
             _ => return None,
         };
-        let voices = CHANNEL_ROUTES
-            .iter()
-            .filter(|(candidate, _)| *candidate == channel)
-            .map(|(_, voice)| *voice);
+        let index = channel_index(channel)?;
+        let voice = VoiceId((index % OUTPUT_CHANNELS.len()) as u8);
         let mut out = Vec::new();
-        for voice in voices {
+        {
             let input = match voice_msg {
-                ChannelVoiceMsg::NoteOn { note, velocity } => Input::Note(NoteTransition {
-                    voice,
-                    kind: if *velocity == 0 {
-                        NoteKind::Release
-                    } else {
-                        NoteKind::Press
-                    },
-                    note: *note,
-                    detune_cents: 0,
-                    velocity: *velocity,
-                    previous_top: None,
-                    was_top: false,
-                    new_top: None,
-                    any_held: false,
+                ChannelVoiceMsg::NoteOn { note, velocity } => Input::Note(if *velocity == 0 {
+                    NoteTransition::release(voice, *note, 0)
+                } else {
+                    NoteTransition::press(voice, *note, *velocity)
                 }),
-                ChannelVoiceMsg::NoteOff { note, velocity } => Input::Note(NoteTransition {
-                    voice,
-                    kind: NoteKind::Release,
-                    note: *note,
-                    detune_cents: 0,
-                    velocity: *velocity,
-                    previous_top: None,
-                    was_top: false,
-                    new_top: None,
-                    any_held: false,
-                }),
+                ChannelVoiceMsg::NoteOff { note, velocity } => {
+                    Input::Note(NoteTransition::release(voice, *note, *velocity))
+                }
                 ChannelVoiceMsg::ControlChange {
                     control: ControlChange::CC { control, value },
                 } => Input::Control {
@@ -93,7 +86,7 @@ impl MidiController {
     }
 
     pub fn encode(&self, output: crate::core::VoiceOutput) -> Option<Encoded> {
-        let channel = |voice: VoiceId| OUTPUT_CHANNELS.get(voice.0 as usize).copied();
+        let channel = output_channel;
         match output {
             crate::core::VoiceOutput::NoteOn {
                 voice,

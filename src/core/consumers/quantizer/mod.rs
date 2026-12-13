@@ -50,10 +50,28 @@ impl Quantizer {
     }
 
     pub(crate) fn text(&self) -> QuantizerText {
+        let root_cents = self.root_index as i32 * 100;
+        let mut notes = 0u16;
+        let mut microtonal = !self.def.period_cents.is_multiple_of(100);
+        let mut i = 0;
+        while i < self.def.len() {
+            let degree = self.def.degree(i).unwrap_or(0) as i32;
+            if degree % 100 != 0 {
+                microtonal = true;
+            }
+            let key = (root_cents + degree + 50) / 100;
+            notes |= 1u16 << (key.rem_euclid(12) as u16);
+            i += 1;
+        }
         QuantizerText {
             root: ROOT_NAMES[self.root_index as usize],
             bank: BANKS[self.bank as usize].name,
+            bank_short: BANKS[self.bank as usize].short,
             scale: self.def.name,
+            scale_short: self.def.short,
+            notes,
+            root_pc: self.root_index,
+            microtonal,
         }
     }
 

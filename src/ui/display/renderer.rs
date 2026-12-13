@@ -9,9 +9,7 @@ use embedded_graphics::{
 };
 
 use super::status::draw_usb_status;
-use crate::ui::{
-    DisplaySnapshot, ShapeUi, UiModel, envelope_plot_level, lfo_plot_level, turing_plot_level,
-};
+use crate::ui::{DisplaySnapshot, ShapeUi, UiModel};
 
 /// Draws one complete frame for the given snapshot.
 pub fn draw_snapshot<D>(display: &mut D, snapshot: &DisplaySnapshot) -> Result<(), D::Error>
@@ -30,38 +28,25 @@ where
     };
 
     if let UiModel::Octave(model) = current {
-        draw_usb_status(display, usb_connected)?;
-        draw_heading(display, snapshot, text_style)?;
         use core::fmt::Write;
         let mut label = heapless::String::<32>::new();
         let _ = write!(label, "Octave: {} st", model.shift);
-        Text::new(&label, Point::new(0, 22), text_style).draw(display)?;
+        draw_readout(display, snapshot, text_style, &[&label])?;
         return Ok(());
     }
 
     if let UiModel::Glider(model) = current {
-        draw_usb_status(display, usb_connected)?;
-        draw_heading(display, snapshot, text_style)?;
         use core::fmt::Write;
         let mut label = heapless::String::<32>::new();
         let _ = write!(label, "Glide: {} ms", model.duration_ms);
-        Text::new(&label, Point::new(0, 22), text_style).draw(display)?;
+        draw_readout(display, snapshot, text_style, &[&label])?;
         return Ok(());
     }
 
     if let UiModel::Quantizer(model) = current {
         draw_usb_status(display, usb_connected)?;
         draw_heading(display, snapshot, text_style)?;
-        use core::fmt::Write;
-        let mut line = heapless::String::<32>::new();
-        let _ = write!(line, "Root: {}", model.root);
-        Text::new(&line, Point::new(0, 20), text_style).draw(display)?;
-        let mut line = heapless::String::<32>::new();
-        let _ = write!(line, "{}", model.bank);
-        Text::new(&line, Point::new(0, 32), text_style).draw(display)?;
-        let mut line = heapless::String::<32>::new();
-        let _ = write!(line, "{}", model.scale);
-        Text::new(&line, Point::new(0, 44), text_style).draw(display)?;
+        draw_quantizer(display, &model, text_style)?;
         return Ok(());
     }
 
@@ -71,16 +56,7 @@ where
 
     draw_usb_status(display, usb_connected)?;
 
-    let mode_str = match &current.shape {
-        ShapeUi::Envelope(envelope) => match envelope.mode {
-            crate::core::EnvelopeMode::Ad => "AD",
-            crate::core::EnvelopeMode::Ar => "AR",
-            crate::core::EnvelopeMode::Adsr => "ADSR",
-        },
-        ShapeUi::Lfo(_) => "LFO",
-        ShapeUi::Turing(_) => "TURING",
-        ShapeUi::Passthrough => "THRU",
-    };
+    let mode_str = current.name;
     draw_heading(display, snapshot, text_style)?;
     Text::with_text_style(
         mode_str,
@@ -118,13 +94,7 @@ where
 
     let to_y = |lv: f32| BOT - (lv.clamp(0.0, 1.0) * H as f32) as i32;
 
-    let level = |x: u32| match &current.shape {
-        ShapeUi::Envelope(envelope) => envelope_plot_level(envelope, x),
-        ShapeUi::Lfo(lfo) => lfo_plot_level(lfo, x),
-        ShapeUi::Turing(turing) => turing_plot_level(turing, x),
-        // Passthrough has no shape; a flat midline marks the inert plot.
-        ShapeUi::Passthrough => 0.5,
-    };
+    let level = |x: u32| current.shape.level_at(x);
 
     let mut prev_y = to_y(level(0));
     for x in 1u32..128 {
@@ -156,6 +126,66 @@ where
 
     draw_lane_levels(display, &snapshot.lanes, LANE_METER_BASELINE)?;
 
+    Ok(())
+}
+
+/// Draws the standard status/heading plus a few text lines.
+fn draw_readout<D>(
+    display: &mut D,
+    snapshot: &DisplaySnapshot,
+    text_style: MonoTextStyle<'_, BinaryColor>,
+    lines: &[&str],
+) -> Result<(), D::Error>
+where
+    D: DrawTarget<Color = BinaryColor>,
+{
+    draw_usb_status(display, snapshot.usb_connected)?;
+    draw_heading(display, snapshot, text_style)?;
+    for (index, line) in lines.iter().enumerate() {
+        Text::new(line, Point::new(0, 20 + index as i32 * 12), text_style).draw(display)?;
+    }
+    Ok(())
+}
+
+/// Draws the quantizer root box, bank/scale names and piano roll.
+fn draw_quantizer<D>(
+    display: &mut D,
+    model: &crate::ui::QuantizerUi,
+    text_style: MonoTextStyle<'_, BinaryColor>,
+) -> Result<(), D::Error>
+where
+    D: DrawTarget<Color = BinaryColor>,
+{
+    let line = PrimitiveStyle::with_stroke(BinaryColor::On, 1);
+    let filled = PrimitiveStyle::with_fill(BinaryColor::On);
+
+    let root_width = model.root.len() as i32 * 6 + 2;
+    Text::new(model.root, Point::new(3, 13), text_style).draw(display)?;
+    Rectangle::new(Point::new(0, 11), Size::new((root_width + 4) as u32, 11))
+        .into_styled(line)
+        .draw(display)?;
+    Text::new(model.bank_short, Point::new(root_width + 8, 13), text_style).draw(display)?;
+    Text::new(model.scale_short.as_str(), Point::new(0, 28), text_style).draw(display)?;
+    if model.microtonal {
+        Text::new("*", Point::new(121, 28), text_style).draw(display)?;
+    }
+
+    for key in 0..12u32 {
+        let x = 4 + key as i32 * 10;
+        Rectangle::new(Point::new(x, 38), Size::new(10, 14))
+            .into_styled(line)
+            .draw(display)?;
+        if model.notes & (1 << key) != 0 {
+            Rectangle::new(Point::new(x + 1, 39), Size::new(8, 12))
+                .into_styled(filled)
+                .draw(display)?;
+        }
+        if key as u8 == model.root_pc {
+            Rectangle::new(Point::new(x + 3, 34), Size::new(4, 3))
+                .into_styled(filled)
+                .draw(display)?;
+        }
+    }
     Ok(())
 }
 

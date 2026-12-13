@@ -50,7 +50,11 @@ fn locked_loop_repeats_after_its_length() {
     for _ in 0..8 {
         step(&mut turing);
     }
-    assert_eq!(turing.state().register, start, "an 8-bit locked loop repeats");
+    assert_eq!(
+        turing.state().register,
+        start,
+        "an 8-bit locked loop repeats"
+    );
 }
 
 #[test]
@@ -135,5 +139,8 @@ fn control_map_is_the_documented_addresses() {
         let expected = !matches!(address, 5);
         assert_eq!(declared, expected, "address {address}");
     }
-    assert!(turing.control_slot_value(5).is_none(), "address 5 is reserved");
+    assert!(
+        turing.control_slot_value(5).is_none(),
+        "address 5 is reserved"
+    );
 }

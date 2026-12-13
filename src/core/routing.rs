@@ -20,6 +20,9 @@ pub const fn lane_cc(lane: u8) -> Option<u8> {
     }
 }
 
+/// The CC list each lane claims, indexed by lane.
+pub const LANE_CC_SLICES: [&[u8]; 4] = [&[LANE_CC[0]], &[LANE_CC[1]], &[LANE_CC[2]], &[LANE_CC[3]]];
+
 /// Stable descriptor for one slot's occupant.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {

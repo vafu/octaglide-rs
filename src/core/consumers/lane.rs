@@ -12,8 +12,8 @@
 //! lane's output instead.
 
 use crate::core::{
-    Activity, Controllable, Input, LANE_CC, ModeAxis, Modulation, Observable, OutputEvents,
-    Switchable, Timed, Trigger, VoiceId, VoiceOutput,
+    Activity, Controllable, Input, ModeAxis, Modulation, Observable, OutputEvents, Switchable, Timed,
+    Trigger, VoiceId, VoiceOutput,
 };
 
 use super::Mutator;
@@ -103,7 +103,7 @@ impl Shape {
             Shape::Ad(e) | Shape::Ar(e) | Shape::Adsr(e) => e.activity(),
             Shape::Lfo(l) => l.activity(),
             Shape::Passthrough(_) => Activity::Idle,
-            Shape::Turing(t) => t.activity(),
+            Shape::Turing(_) => Activity::Idle,
         }
     }
 
@@ -211,12 +211,7 @@ impl ModLaneConsumer {
 
     /// The CCs a lane with this index claims (always exactly one).
     pub const fn owned_ccs_for(lane: u8) -> &'static [u8] {
-        match lane % LANE_CC.len() as u8 {
-            0 => &[LANE_CC[0]],
-            1 => &[LANE_CC[1]],
-            2 => &[LANE_CC[2]],
-            _ => &[LANE_CC[3]],
-        }
+        crate::core::routing::LANE_CC_SLICES[lane as usize % crate::core::routing::LANE_CC_SLICES.len()]
     }
 
     fn shape_mut(&mut self) -> &mut dyn Modulation {

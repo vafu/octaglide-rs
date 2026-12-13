@@ -11,12 +11,15 @@
 //! The output is the low 8 bits of the register, like the original's 8-bit
 //! DAC, mapped through a bottom/span window and smoothed between steps.
 
-use crate::core::{Activity, Controllable, Modulation, Observable};
+use crate::core::{Controllable, Modulation, from_u8, to_u8};
 
 use super::rate::Rate;
 use super::window::LevelWindow;
 
 pub const MAX_LENGTH: u8 = 32;
+/// Samples kept for the CV scope; newest first.
+pub const HISTORY_LEN: usize = 64;
+const HISTORY_INTERVAL_MS: u32 = 16;
 const RNG_SEED: u32 = 0x9E37_79B9;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -53,6 +56,10 @@ pub struct TuringState {
     pub register: u32,
     pub step: u8,
     pub length: u8,
+    pub span: u8,
+    pub bottom: u8,
+    pub history: [u8; HISTORY_LEN],
+    pub history_len: u8,
 }
 
 #[derive(Debug)]
@@ -71,6 +78,9 @@ pub struct Turing {
     looping: bool,
     steps_done: u32,
     finished: bool,
+    history: [u8; HISTORY_LEN],
+    history_len: u8,
+    history_elapsed: u32,
 }
 
 impl Turing {
@@ -90,6 +100,9 @@ impl Turing {
             looping: false,
             steps_done: 0,
             finished: false,
+            history: [0; HISTORY_LEN],
+            history_len: 0,
+            history_elapsed: 0,
         };
         turing.target = turing.level_for(turing.register);
         turing.current = turing.target;
@@ -105,6 +118,10 @@ impl Turing {
             register: self.register,
             step: self.step,
             length: self.length(),
+            span: self.window.span,
+            bottom: self.window.bottom,
+            history: self.history,
+            history_len: self.history_len,
         }
     }
 
@@ -129,7 +146,7 @@ impl Turing {
     ///
     /// Matching the module's panel: max lock = 0, noon ~0.5, min = 1.
     fn flip_probability(&self) -> f32 {
-        let lock = self.lock as f32 / 127.0;
+        let lock = from_u8(self.lock);
         let open = 1.0 - lock;
         open * open
     }
@@ -141,6 +158,18 @@ impl Turing {
         state ^= state << 5;
         self.rng = state;
         (state & 0xFFFF) as f32 / 65535.0
+    }
+
+    fn push_history(&mut self, value: f32) {
+        let mut i = HISTORY_LEN - 1;
+        while i > 0 {
+            self.history[i] = self.history[i - 1];
+            i -= 1;
+        }
+        self.history[0] = to_u8(value);
+        if self.history_len < HISTORY_LEN as u8 {
+            self.history_len += 1;
+        }
     }
 
     fn shift(&mut self) {
@@ -173,13 +202,13 @@ impl Default for Turing {
 impl Controllable for Turing {
     fn control_slot_value(&self, control: u8) -> Option<f32> {
         Some(match TuringControl::for_slot(control)? {
-            TuringControl::Span => self.window.span as f32 / 127.0,
+            TuringControl::Span => from_u8(self.window.span),
             TuringControl::Length => self.length_index as f32 / (MAX_LENGTH - 1) as f32,
-            TuringControl::Lock => self.lock as f32 / 127.0,
-            TuringControl::Speed => self.rate.speed as f32 / 127.0,
-            TuringControl::Bottom => self.window.bottom as f32 / 127.0,
-            TuringControl::Smoothing => self.smoothing as f32 / 127.0,
-            TuringControl::SpeedMult => self.rate.speed_mult as f32 / 127.0,
+            TuringControl::Lock => from_u8(self.lock),
+            TuringControl::Speed => from_u8(self.rate.speed),
+            TuringControl::Bottom => from_u8(self.window.bottom),
+            TuringControl::Smoothing => from_u8(self.smoothing),
+            TuringControl::SpeedMult => from_u8(self.rate.speed_mult),
         })
     }
 
@@ -220,6 +249,9 @@ impl Modulation for Turing {
         self.elapsed_ms = self.rate.period_ms();
         self.target = self.level_for(self.register);
         self.current = self.target;
+        self.history_len = 0;
+        self.history_elapsed = 0;
+        self.push_history(self.current);
     }
 
     fn gate(&mut self, _open: bool) {}
@@ -244,7 +276,7 @@ impl Modulation for Turing {
             }
         }
 
-        let slew_ms = self.smoothing as f32 / 127.0 * period;
+        let slew_ms = from_u8(self.smoothing) * period;
         if slew_ms <= 0.0 {
             self.current = self.target;
         } else {
@@ -252,26 +284,18 @@ impl Modulation for Turing {
             let move_by = (self.target - self.current).clamp(-max_move, max_move);
             self.current += move_by;
         }
+        if self.history_elapsed.saturating_add(delta_ms) >= HISTORY_INTERVAL_MS {
+            self.history_elapsed = 0;
+            self.push_history(self.current);
+        } else {
+            self.history_elapsed += delta_ms;
+        }
         Some(self.current)
     }
 
     fn apply_input(&mut self, value: f32) {
         self.lock = to_u8(value.clamp(0.0, 1.0));
     }
-}
-
-impl Observable for Turing {
-    fn activity(&self) -> Activity {
-        Activity::Turing {
-            step: self.step,
-            length: self.length(),
-            level: self.current,
-        }
-    }
-}
-
-fn to_u8(value: f32) -> u8 {
-    libm::roundf(value.clamp(0.0, 1.0) * 127.0) as u8
 }
 
 #[cfg(test)]

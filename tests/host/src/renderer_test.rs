@@ -171,8 +171,11 @@ fn quantizer_snapshot_draws_its_readout() {
         usb_connected: true,
         model: Some(UiModel::Quantizer(crate::ui::QuantizerUi {
             root: "C",
-            bank: "Harmonic Minor",
-            scale: crate::core::FixedName::new("Phrygian Dominant"),
+            bank_short: "Harm min",
+            scale_short: crate::core::FixedName::new("Phryg dom"),
+            notes: 0b1010_1011,
+            root_pc: 0,
+            microtonal: false,
         })),
         playhead: None,
         lanes: [None; crate::core::LANE_COUNT],
@@ -194,11 +197,13 @@ fn turing_snapshot_draws_a_staircase() {
             name: "Turing",
             trigger: crate::core::Trigger::FREE_LOOP,
             shape: ShapeUi::Turing(crate::ui::TuringParams {
-                register: 0b1010_1010,
-                step: 2,
-                length: 8,
-                span: 127,
-                bottom: 0,
+                history: {
+                    let mut history = [0u8; crate::core::HISTORY_LEN];
+                    history[0] = 96;
+                    history[1] = 40;
+                    history
+                },
+                history_len: 2,
             }),
         })),
         playhead: Some(Playhead { x: 0.25, y: 0.5 }),

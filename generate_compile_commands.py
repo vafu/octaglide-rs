@@ -3,7 +3,8 @@ import json
 import os
 
 # Base configuration from build.rs
-project_root = os.getcwd()
+script_root = os.path.dirname(os.path.abspath(__file__))
+project_root = os.path.join(script_root, "teensy-usbhost")
 compiler = "arm-none-eabi-g++"
 
 cpp_files = [
@@ -20,6 +21,13 @@ includes = [
     "-Isys",
     "-Isys/core",
     "-Isys/USBHost_t36",
+    # GCC's C++ runtime headers, so clangd can analyse the vendored core.
+    "-isystem/usr/lib/gcc/arm-none-eabi/16.2.0/../../../../arm-none-eabi/include/c++/16.2.0",
+    "-isystem/usr/lib/gcc/arm-none-eabi/16.2.0/../../../../arm-none-eabi/include/c++/16.2.0/arm-none-eabi",
+    "-isystem/usr/lib/gcc/arm-none-eabi/16.2.0/../../../../arm-none-eabi/include/c++/16.2.0/backward",
+    "-isystem/usr/lib/gcc/arm-none-eabi/16.2.0/include",
+    "-isystem/usr/lib/gcc/arm-none-eabi/16.2.0/include-fixed",
+    "-isystem/usr/lib/gcc/arm-none-eabi/16.2.0/../../../../arm-none-eabi/include",
 ]
 
 defines = [
@@ -39,7 +47,7 @@ flags = [
     "-mthumb",
     "-mfloat-abi=hard",
     "-mfpu=fpv5-d16",
-    "-std=c++11",
+    "-std=gnu++17",
 ]
 
 compile_commands = []
@@ -60,7 +68,10 @@ for source_file in cpp_files:
     compile_commands.append(entry)
 
 # Write to compile_commands.json
-with open("compile_commands.json", "w") as f:
-    json.dump(compile_commands, f, indent=2)
+try:
+    with open(os.path.join(script_root, "compile_commands.json"), "w") as f:
+        json.dump(compile_commands, f, indent=2)
+except OSError as error:
+    raise SystemExit(f"failed to write compile_commands.json: {error}") from error
 
 print(f"Generated compile_commands.json with {len(compile_commands)} entries")

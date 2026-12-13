@@ -1,0 +1,7 @@
+# The Teensy core under teensy-usbhost/sys is vendored third-party code. It is
+# built by the ARM toolchain via build.rs, but clangd cannot resolve that
+# toolchain's libstdc++ headers, so its diagnostics there are noise.
+If:
+  PathMatch: teensy-usbhost/sys/.*
+Diagnostics:
+  Suppress: '*'

@@ -85,3 +85,53 @@ pub struct NoteTransition {
     /// Whether any note remains held after this edge.
     pub any_held: bool,
 }
+
+impl NoteTransition {
+    pub const fn press(voice: VoiceId, note: u8, velocity: u8) -> Self {
+        Self {
+            voice,
+            kind: NoteKind::Press,
+            note,
+            detune_cents: 0,
+            velocity,
+            previous_top: None,
+            was_top: false,
+            new_top: None,
+            any_held: false,
+        }
+    }
+
+    pub const fn release(voice: VoiceId, note: u8, velocity: u8) -> Self {
+        Self {
+            voice,
+            kind: NoteKind::Release,
+            note,
+            detune_cents: 0,
+            velocity,
+            previous_top: None,
+            was_top: false,
+            new_top: None,
+            any_held: false,
+        }
+    }
+
+    pub const fn press_detuned(
+        voice: VoiceId,
+        note: u8,
+        velocity: u8,
+        detune_cents: i16,
+        previous_top: Option<u8>,
+    ) -> Self {
+        Self {
+            voice,
+            kind: NoteKind::Press,
+            note,
+            detune_cents,
+            velocity,
+            previous_top,
+            was_top: false,
+            new_top: None,
+            any_held: false,
+        }
+    }
+}

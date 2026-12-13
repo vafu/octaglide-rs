@@ -281,10 +281,9 @@ impl Controller {
         }
         // Compare in the consumer's 7-bit domain: the stored setting is a u8,
         // so a u16 round-trip re-arms pickup on a one-count difference.
-        let target = libm::roundf(target.unwrap().clamp(0.0, 1.0) * 127.0) as u8;
-        let value = libm::roundf(value as f32 * 127.0 / u16::MAX as f32) as u8;
-        let previous =
-            previous.map(|previous| libm::roundf(previous as f32 * 127.0 / u16::MAX as f32) as u8);
+        let target = crate::core::to_u8(target.unwrap());
+        let value = crate::core::u16_to_u8(value);
+        let previous = previous.map(crate::core::u16_to_u8);
         if self.picked_up[index][bank] && previous.is_some_and(|value| value != target) {
             self.picked_up[index][bank] = false;
         }

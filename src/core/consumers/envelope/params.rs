@@ -2,6 +2,8 @@
 
 use crate::core::Trigger;
 
+use super::{EnvelopeControl, to_u8};
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct EnvelopeStageParams {
     pub duration: u8,
@@ -46,6 +48,23 @@ pub struct EnvelopeParams {
 }
 
 impl EnvelopeParams {
+    /// Applies a physical control address, if the envelope declares it.
+    pub fn apply_control(&mut self, slot: u8, value: f32) {
+        let Some(control) = EnvelopeControl::for_slot(slot) else {
+            return;
+        };
+        let value = to_u8(value);
+        match control {
+            EnvelopeControl::AttackDuration => self.attack.duration = value,
+            EnvelopeControl::DecayDuration => self.decay.duration = value,
+            EnvelopeControl::Sustain => self.sustain = value,
+            EnvelopeControl::ReleaseDuration => self.release.duration = value,
+            EnvelopeControl::AttackCurve => self.attack.curve = value,
+            EnvelopeControl::DecayCurve => self.decay.curve = value,
+            EnvelopeControl::ReleaseCurve => self.release.curve = value,
+        }
+    }
+
     pub const INITIAL: Self = Self {
         attack: EnvelopeStageParams {
             duration: 20,

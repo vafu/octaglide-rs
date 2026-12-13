@@ -676,7 +676,12 @@ fn snapshot_maps_quantizer_text_to_its_model() {
     snap.text = Some(crate::core::QuantizerText {
         root: "C",
         bank: "Harmonic Minor",
+        bank_short: "Harm min",
         scale: crate::core::FixedName::new("Phrygian Dominant"),
+        scale_short: crate::core::FixedName::new("Phryg dom"),
+        notes: 0b0000_1010_1011,
+        root_pc: 0,
+        microtonal: false,
     });
 
     let model = crate::ui::snapshot::model_for_tests(&snap).expect("quantizer model");
@@ -684,43 +689,58 @@ fn snapshot_maps_quantizer_text_to_its_model() {
         panic!("expected a quantizer model");
     };
     assert_eq!(quantizer.root, "C");
-    assert_eq!(quantizer.bank, "Harmonic Minor");
-    assert_eq!(quantizer.scale.as_str(), "Phrygian Dominant");
+    assert_eq!(quantizer.bank_short, "Harm min");
+    assert_eq!(quantizer.scale_short.as_str(), "Phryg dom");
+    assert!(quantizer.notes & 1 != 0);
+    assert!(!quantizer.microtonal);
 }
 
 #[test]
-fn snapshot_maps_turing_shape_and_playhead() {
+fn snapshot_maps_turing_cv_history() {
     let mut snap = snapshot([None; 8]);
     snap.kind = crate::core::Kind::ModLane { lane: 0 };
     snap.modes = [crate::core::LaneMode::Turing.index(), 0];
     snap.mode_counts = [crate::core::LaneMode::COUNT, 0];
+    let mut history = [0u8; crate::core::HISTORY_LEN];
+    history[0] = 127;
+    history[1] = 64;
     snap.turing = Some(crate::core::TuringState {
         register: 0b1010_1010,
         step: 2,
         length: 8,
+        span: 127,
+        bottom: 0,
+        history,
+        history_len: 2,
     });
-    snap.controls[0] = Some(1.0);
 
     let model = crate::ui::snapshot::model_for_tests(&snap).expect("Turing model");
     let crate::ui::UiModel::ModTrigger(trigger) = model else {
         panic!("expected a modulation lane model");
     };
-    assert_eq!(trigger.name, "Turing");
+    assert_eq!(trigger.name, "TURING");
     let crate::ui::ShapeUi::Turing(params) = trigger.shape else {
         panic!("expected a Turing shape");
     };
-    assert_eq!(params.register, 0b1010_1010);
-    assert_eq!(params.length, 8);
+    assert_eq!(params.history_len, 2);
+    assert_eq!(params.history[0], 127);
+    assert!(
+        crate::ui::snapshot::playhead(&model, crate::core::Activity::Idle).is_none(),
+        "the scrolling CV trace needs no dot"
+    );
+}
 
-    let head = crate::ui::snapshot::playhead(
-        &model,
-        crate::core::Activity::Turing {
-            step: 2,
-            length: 8,
-            level: 0.5,
-        },
-    )
-    .expect("Turing has a playhead");
-    assert!((head.x - 0.25).abs() < f32::EPSILON);
-    assert!((head.y - 0.5).abs() < f32::EPSILON);
+#[test]
+fn turing_plot_puts_the_newest_sample_on_the_left() {
+    let mut history = [0u8; crate::core::HISTORY_LEN];
+    history[0] = 127;
+    history[1] = 64;
+    let shape = crate::ui::ShapeUi::Turing(crate::ui::TuringParams {
+        history,
+        history_len: 2,
+    });
+
+    assert!((shape.level_at(0) - 1.0).abs() < 1e-6);
+    assert!((shape.level_at(80) - 64.0 / 127.0).abs() < 1e-6);
+    assert!((crate::ui::ShapeUi::Passthrough.level_at(0) - 0.5).abs() < 1e-6);
 }

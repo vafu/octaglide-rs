@@ -5,7 +5,7 @@
 //! up to ±0.5, and the function offset shifts the whole wave vertically
 //! (rectified by the clamp).
 
-use crate::core::{Activity, Controllable, Modulation, Observable};
+use crate::core::{Activity, Controllable, Modulation, Observable, from_u8, to_u8};
 
 use super::rate::Rate;
 
@@ -79,16 +79,16 @@ impl LfoParams {
     /// The Shape slider morphs between adjacent base waves, so 0 is pure sine,
     /// ~1.33 is sine/triangle blend, 2 is saw, 3 is square, etc.
     pub fn shape_position(&self) -> f32 {
-        self.shape as f32 / 127.0 * (SHAPE_COUNT - 1) as f32
+        from_u8(self.shape) * (SHAPE_COUNT - 1) as f32
     }
 
     /// Bipolar amplitude in 0.0..=0.5.
     pub fn amplitude(&self) -> f32 {
-        self.depth as f32 / 127.0 * 0.5
+        from_u8(self.depth) * 0.5
     }
 
     pub fn phase_offset(&self) -> f32 {
-        self.phase as f32 / 127.0
+        from_u8(self.phase)
     }
 
     /// Vertical offset in -0.5..=0.5 (mid at 64).
@@ -99,6 +99,22 @@ impl LfoParams {
     /// The bipolar waveform value in -1.0..=1.0 at `phase` (any real).
     pub fn wave(&self, phase: f32) -> f32 {
         morph_wave(self.shape_position(), phase)
+    }
+
+    /// Applies a physical control address, if this shape declares it.
+    pub fn apply_control(&mut self, slot: u8, value: f32) {
+        let Some(control) = LfoControl::for_slot(slot) else {
+            return;
+        };
+        let value = to_u8(value);
+        match control {
+            LfoControl::Speed => self.speed = value,
+            LfoControl::Shape => self.shape = value,
+            LfoControl::Depth => self.depth = value,
+            LfoControl::SpeedMult => self.speed_mult = value,
+            LfoControl::Phase => self.phase = value,
+            LfoControl::Offset => self.offset = value,
+        }
     }
 
     /// The output level in 0.0..=1.0, clamped (rectified) at the rails.
@@ -167,7 +183,7 @@ impl Lfo {
     }
 
     fn set(&mut self, control: LfoControl, value: f32) {
-        let value = u8_from_normalized(value);
+        let value = to_u8(value);
         match control {
             LfoControl::Speed => self.params.speed = value,
             LfoControl::Shape => self.params.shape = value,
@@ -187,7 +203,7 @@ impl Lfo {
             LfoControl::Phase => self.params.phase,
             LfoControl::Offset => self.params.offset,
         };
-        normalized_from_u8(value)
+        from_u8(value)
     }
 }
 
@@ -250,13 +266,6 @@ impl Modulation for Lfo {
     }
 }
 
-fn u8_from_normalized(value: f32) -> u8 {
-    libm::roundf(value.clamp(0.0, 1.0) * 127.0) as u8
-}
-
-fn normalized_from_u8(value: u8) -> f32 {
-    value as f32 / 127.0
-}
 
 /// Samples the LFO preview at horizontal pixel `x` over one cycle.
 pub fn preview_level(params: &LfoParams, x: u32) -> f32 {

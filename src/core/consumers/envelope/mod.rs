@@ -4,7 +4,8 @@
 //! started and stopped by its owning [`ModLaneConsumer`](crate::core::consumers::ModLaneConsumer)
 //! and reports a normalized level each tick.
 
-use crate::core::{Activity, Controllable, Modulation, Observable};
+pub(super) use crate::core::to_u8;
+use crate::core::{Activity, Controllable, Modulation, Observable, from_u8};
 
 pub mod calc;
 pub mod params;
@@ -16,7 +17,7 @@ const CC_TO_MS: u32 = 16;
 
 /// Parameters, addressed by physical control.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum EnvelopeControl {
+pub(super) enum EnvelopeControl {
     ReleaseDuration,
     Sustain,
     DecayDuration,
@@ -42,7 +43,7 @@ impl EnvelopeControl {
         Some(EnvelopeControl::AttackCurve),     // 7
     ];
 
-    fn for_slot(slot: u8) -> Option<Self> {
+    pub(super) fn for_slot(slot: u8) -> Option<Self> {
         Self::MAP.get(slot as usize).copied().flatten()
     }
 }
@@ -97,7 +98,7 @@ impl Envelope {
     }
 
     fn set(&mut self, control: EnvelopeControl, value: f32) {
-        let value = u8_from_normalized(value);
+        let value = to_u8(value);
         match control {
             EnvelopeControl::AttackDuration => self.params.attack.duration = value,
             EnvelopeControl::DecayDuration => self.params.decay.duration = value,
@@ -112,13 +113,13 @@ impl Envelope {
 
     fn get(&self, control: EnvelopeControl) -> f32 {
         match control {
-            EnvelopeControl::AttackDuration => normalized_from_u8(self.params.attack.duration),
-            EnvelopeControl::DecayDuration => normalized_from_u8(self.params.decay.duration),
-            EnvelopeControl::Sustain => normalized_from_u8(self.params.sustain),
-            EnvelopeControl::ReleaseDuration => normalized_from_u8(self.params.release.duration),
-            EnvelopeControl::AttackCurve => normalized_from_u8(self.params.attack.curve),
-            EnvelopeControl::DecayCurve => normalized_from_u8(self.params.decay.curve),
-            EnvelopeControl::ReleaseCurve => normalized_from_u8(self.params.release.curve),
+            EnvelopeControl::AttackDuration => from_u8(self.params.attack.duration),
+            EnvelopeControl::DecayDuration => from_u8(self.params.decay.duration),
+            EnvelopeControl::Sustain => from_u8(self.params.sustain),
+            EnvelopeControl::ReleaseDuration => from_u8(self.params.release.duration),
+            EnvelopeControl::AttackCurve => from_u8(self.params.attack.curve),
+            EnvelopeControl::DecayCurve => from_u8(self.params.decay.curve),
+            EnvelopeControl::ReleaseCurve => from_u8(self.params.release.curve),
         }
     }
 
@@ -178,7 +179,7 @@ impl Envelope {
     }
 
     fn sustain(&self) -> f32 {
-        self.params.sustain as f32 / 127.0
+        from_u8(self.params.sustain)
     }
 
     fn resolve(&self, level: Level) -> f32 {
@@ -359,10 +360,3 @@ impl Envelope {
     }
 }
 
-fn u8_from_normalized(value: f32) -> u8 {
-    libm::roundf(value.clamp(0.0, 1.0) * 127.0) as u8
-}
-
-fn normalized_from_u8(value: u8) -> f32 {
-    value as f32 / 127.0
-}

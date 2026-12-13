@@ -1,21 +1,9 @@
 use crate::core::{
-    Activity, ConsumerSnapshot, EnvelopeMode, EnvelopeParams, EnvelopeStageParams, Kind, LaneMode,
-    LfoParams,
+    Activity, ConsumerSnapshot, EnvelopeMode, EnvelopeParams, Kind, LaneMode, LfoParams,
 };
 
 use super::envelope_plot::envelope_playhead_x;
 use crate::ui::{GliderUi, ModTriggerUi, OctaveUi, Playhead, ShapeUi, UiModel};
-
-fn u8_value(value: Option<f32>) -> u8 {
-    libm::roundf(value.unwrap_or(0.0).clamp(0.0, 1.0) * 127.0) as u8
-}
-
-fn stage(duration: Option<f32>, curve: Option<f32>) -> EnvelopeStageParams {
-    EnvelopeStageParams {
-        duration: u8_value(duration),
-        curve: u8_value(curve),
-    }
-}
 
 pub fn model(snapshot: &ConsumerSnapshot) -> Option<UiModel> {
     match snapshot.kind {
@@ -23,8 +11,11 @@ pub fn model(snapshot: &ConsumerSnapshot) -> Option<UiModel> {
         Kind::Quantizer => snapshot.text.map(|text| {
             UiModel::Quantizer(crate::ui::QuantizerUi {
                 root: text.root,
-                bank: text.bank,
-                scale: text.scale,
+                bank_short: text.bank_short,
+                scale_short: text.scale_short,
+                notes: text.notes,
+                root_pc: text.root_pc,
+                microtonal: text.microtonal,
             })
         }),
         Kind::Octave => Some(UiModel::Octave(OctaveUi {
@@ -41,37 +32,44 @@ pub fn model(snapshot: &ConsumerSnapshot) -> Option<UiModel> {
             let mode = LaneMode::from_index(snapshot.modes[MAIN]);
             Some(UiModel::ModTrigger(ModTriggerUi {
                 name: match mode {
-                    LaneMode::Passthrough => "Passthrough",
+                    LaneMode::Ad => "AD",
+                    LaneMode::Ar => "AR",
+                    LaneMode::Adsr => "ADSR",
                     LaneMode::Lfo => "LFO",
-                    LaneMode::Turing => "Turing",
-                    _ => "Envelope",
+                    LaneMode::Passthrough => "Passthrough",
+                    LaneMode::Turing => "TURING",
                 },
                 trigger: crate::core::Trigger::from_index(snapshot.modes[SECONDARY]),
                 shape: match mode {
                     LaneMode::Passthrough => ShapeUi::Passthrough,
-                    LaneMode::Lfo => ShapeUi::Lfo(LfoParams {
-                        speed: u8_value(snapshot.controls[3]),
-                        shape: u8_value(snapshot.controls[2]),
-                        depth: u8_value(snapshot.controls[0]),
-                        speed_mult: u8_value(snapshot.controls[7]),
-                        phase: u8_value(snapshot.controls[6]),
-                        offset: u8_value(snapshot.controls[4]),
-                    }),
+                    LaneMode::Lfo => {
+                        let mut params = LfoParams::INITIAL;
+                        for (slot, value) in snapshot.controls.iter().enumerate() {
+                            if let Some(value) = value {
+                                params.apply_control(slot as u8, *value);
+                            }
+                        }
+                        ShapeUi::Lfo(params)
+                    }
                     LaneMode::Turing => ShapeUi::Turing(crate::ui::TuringParams {
-                        register: snapshot.turing.map_or(0, |state| state.register),
-                        step: snapshot.turing.map_or(0, |state| state.step),
-                        length: snapshot.turing.map_or(8, |state| state.length),
-                        span: u8_value(snapshot.controls[0]),
-                        bottom: u8_value(snapshot.controls[4]),
+                        history: snapshot
+                            .turing
+                            .map_or([0; crate::core::HISTORY_LEN], |state| state.history),
+                        history_len: snapshot.turing.map_or(0, |state| state.history_len),
                     }),
-                    _ => ShapeUi::Envelope(EnvelopeParams {
-                        attack: stage(snapshot.controls[3], snapshot.controls[7]),
-                        decay: stage(snapshot.controls[2], snapshot.controls[6]),
-                        sustain: u8_value(snapshot.controls[1]),
-                        release: stage(snapshot.controls[0], snapshot.controls[4]),
-                        mode: EnvelopeMode::from_index(mode.index()),
-                        trigger: crate::core::Trigger::from_index(snapshot.modes[SECONDARY]),
-                    }),
+                    _ => {
+                        let mut params = EnvelopeParams {
+                            mode: EnvelopeMode::from_index(mode.index()),
+                            trigger: crate::core::Trigger::from_index(snapshot.modes[SECONDARY]),
+                            ..EnvelopeParams::INITIAL
+                        };
+                        for (slot, value) in snapshot.controls.iter().enumerate() {
+                            if let Some(value) = value {
+                                params.apply_control(slot as u8, *value);
+                            }
+                        }
+                        ShapeUi::Envelope(params)
+                    }
                 },
             }))
         }
@@ -80,8 +78,9 @@ pub fn model(snapshot: &ConsumerSnapshot) -> Option<UiModel> {
 
 /// Maps live activity onto the current model's plot.
 ///
-/// Only the shape that is actually drawn gets a playhead; a glide model has no
-/// plot, and a passthrough lane has no moving shape.
+/// Only the shapes that move get a playhead; the Turing plot is a scrolling
+/// CV trace whose newest sample already sits at the left edge, so it needs no
+/// dot.
 pub fn playhead(model: &UiModel, activity: Activity) -> Option<Playhead> {
     let UiModel::ModTrigger(trigger) = model else {
         return None;
@@ -103,10 +102,6 @@ pub fn playhead(model: &UiModel, activity: Activity) -> Option<Playhead> {
             },
         ) => Some(Playhead {
             x: envelope_playhead_x(params, stage, progress) / 127.0,
-            y: level.clamp(0.0, 1.0),
-        }),
-        (ShapeUi::Turing(_), Activity::Turing { step, length, level }) => Some(Playhead {
-            x: step as f32 / length.max(1) as f32,
             y: level.clamp(0.0, 1.0),
         }),
         _ => None,

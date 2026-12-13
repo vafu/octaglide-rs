@@ -54,6 +54,7 @@ impl<const N: usize> core::fmt::Display for FixedName<N> {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ScaleDef {
     pub name: FixedName<MAX_NAME>,
+    pub short: FixedName<MAX_NAME>,
     pub period_cents: u16,
     degrees: [u16; MAX_DEGREES],
     len: u8,
@@ -62,6 +63,7 @@ pub struct ScaleDef {
 impl ScaleDef {
     pub const EMPTY: Self = Self {
         name: FixedName::EMPTY,
+        short: FixedName::EMPTY,
         period_cents: 1200,
         degrees: [0; MAX_DEGREES],
         len: 1,
@@ -71,7 +73,13 @@ impl ScaleDef {
     ///
     /// `parent` is ascending and starts at 0; the rotation keeps the result
     /// ascending within one period.
-    pub const fn from_mode(parent: &[u16], period_cents: u16, name: &str, mode: usize) -> Self {
+    pub const fn from_mode(
+        parent: &[u16],
+        period_cents: u16,
+        name: &str,
+        short: &str,
+        mode: usize,
+    ) -> Self {
         let n = parent.len();
         let len = if n == 0 || n > MAX_DEGREES { 0 } else { n };
         let mut degrees = [0u16; MAX_DEGREES];
@@ -86,6 +94,7 @@ impl ScaleDef {
         }
         Self {
             name: FixedName::new(name),
+            short: FixedName::new(short),
             period_cents,
             degrees,
             len: len as u8,

@@ -19,18 +19,21 @@ pub use self::clock::Clock;
 pub use self::consumers::Mutator;
 pub use self::consumers::envelope::params::{EnvelopeMode, EnvelopeParams, EnvelopeStageParams};
 pub use self::consumers::lfo::LfoParams;
-pub use self::consumers::{CONTROL_SLOTS, LaneMode, SlotConsumer, TuringState};
+pub use self::consumers::{CONTROL_SLOTS, HISTORY_LEN, LaneMode, SlotConsumer, TuringState};
 pub use self::modulator::{
     Activity, Controllable, ModeAxis, Modulation, Observable, Switchable, Timed, Trigger,
 };
 pub use self::notes::{HeldNotes, NoteKind, NoteTransition};
-pub use self::routing::{Kind, LANE_CC, Routes, lane_cc};
+pub use self::routing::{Kind, Routes, lane_cc};
+#[cfg(test)]
+pub use self::routing::LANE_CC;
 #[cfg(test)]
 pub use self::routing::{PATCH, ROUTES};
 pub use self::scales::{FixedName, MAX_NAME};
 
 #[cfg(target_os = "none")]
 pub(crate) use control::normalize_adc_10bit;
+pub(crate) use control::{from_u8, to_u8, u16_to_u8};
 
 /// A semantic output produced by a voice or modulator.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -146,7 +149,13 @@ pub const LANE_COUNT: usize = 4;
 pub struct QuantizerText {
     pub root: &'static str,
     pub bank: &'static str,
+    pub bank_short: &'static str,
     pub scale: FixedName<MAX_NAME>,
+    pub scale_short: FixedName<MAX_NAME>,
+    /// Semitone pitch classes present in the scale, for the piano roll.
+    pub notes: u16,
+    pub root_pc: u8,
+    pub microtonal: bool,
 }
 
 /// Snapshot of one consumer for UI display.
