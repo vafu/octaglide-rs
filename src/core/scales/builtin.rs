@@ -15,14 +15,13 @@ pub(super) const fn builtin_scales() -> [ScaleDef; MAX_SCALES] {
         let source = if bank.is_builtin() { bank } else { &BANKS[0] };
         let mut mode = 0;
         while mode < bank.count() {
-            scales[first(bank_index) + mode] =
-                ScaleDef::from_mode(
-                    source.parent,
-                    source.period_cents,
-                    bank.modes[mode].0,
-                    bank.modes[mode].1,
-                    mode,
-                );
+            scales[first(bank_index) + mode] = ScaleDef::from_mode(
+                source.parent,
+                source.period_cents,
+                bank.modes[mode].0,
+                bank.modes[mode].1,
+                mode,
+            );
             mode += 1;
         }
         bank_index += 1;

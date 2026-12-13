@@ -197,17 +197,11 @@ fn turing_snapshot_draws_a_staircase() {
             name: "Turing",
             trigger: crate::core::Trigger::FREE_LOOP,
             shape: ShapeUi::Turing(crate::ui::TuringParams {
-                history: {
-                    let mut history = [0u8; crate::core::HISTORY_LEN];
-                    history[0] = 96;
-                    history[1] = 40;
-                    history
-                },
-                history_len: 2,
+                register: 0b1010_1100,
+                length: 8,
                 bottom: 16,
                 span: 96,
                 lock: 100,
-                length: 8,
             }),
         })),
         playhead: Some(Playhead { x: 0.25, y: 0.5 }),
@@ -219,3 +213,39 @@ fn turing_snapshot_draws_a_staircase() {
 }
 
 
+#[test]
+fn turing_draws_one_bar_and_one_dot_per_stage() {
+    let snapshot = DisplaySnapshot {
+        track: 0,
+        voice: 0,
+        section: crate::ui::Section::Modulation,
+        lane: 0,
+        usb_connected: true,
+        model: Some(UiModel::ModTrigger(ModTriggerUi {
+            name: "TURING",
+            trigger: crate::core::Trigger::FREE_LOOP,
+            shape: ShapeUi::Turing(crate::ui::TuringParams {
+                register: 0b1011_0010,
+                length: 8,
+                bottom: 0,
+                span: 127,
+                lock: 63,
+            }),
+        })),
+        playhead: None,
+        lanes: [None; crate::core::LANE_COUNT],
+    };
+    let mut display = TestDisplay::new();
+    draw_snapshot(&mut display, &snapshot).expect("Turing stages draw");
+
+    // The four set bits draw full-height bars at their segment centres.
+    let lit_column = |x: i32| (0..64).any(|y| display.pixels[(y * 128 + x) as usize]);
+    for stage in 0..8 {
+        let x = stage * 16 + 8;
+        let set = (0b1011_0010 >> stage) & 1 == 1;
+        if set {
+            assert!(lit_column(x), "stage {stage} bar is drawn");
+        }
+    }
+    assert!(display.lit_pixels() > 0);
+}

@@ -19,14 +19,14 @@ pub use self::clock::Clock;
 pub use self::consumers::Mutator;
 pub use self::consumers::envelope::params::{EnvelopeMode, EnvelopeParams, EnvelopeStageParams};
 pub use self::consumers::lfo::LfoParams;
-pub use self::consumers::{CONTROL_SLOTS, HISTORY_LEN, LaneMode, SlotConsumer, TuringState};
+pub use self::consumers::{CONTROL_SLOTS, LaneMode, LevelWindow, SlotConsumer, TuringState};
 pub use self::modulator::{
     Activity, Controllable, ModeAxis, Modulation, Observable, Switchable, Timed, Trigger,
 };
 pub use self::notes::{HeldNotes, NoteKind, NoteTransition};
-pub use self::routing::{Kind, Routes, lane_cc};
 #[cfg(test)]
 pub use self::routing::LANE_CC;
+pub use self::routing::{Kind, Routes, lane_cc};
 #[cfg(test)]
 pub use self::routing::{PATCH, ROUTES};
 pub use self::scales::{FixedName, MAX_NAME};

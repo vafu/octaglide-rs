@@ -266,7 +266,6 @@ impl Modulation for Lfo {
     }
 }
 
-
 /// Samples the LFO preview at horizontal pixel `x` over one cycle.
 pub fn preview_level(params: &LfoParams, x: u32) -> f32 {
     let phase = x.min(127) as f32 / 127.0;

@@ -258,4 +258,3 @@ fn length_one_is_binary_by_construction() {
     }
     assert!(seen[0] && seen[1], "a one-bit Mobius loop toggles");
 }
-

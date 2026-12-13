@@ -4,7 +4,7 @@ use embedded_graphics::{
     mono_font::{MonoTextStyle, ascii::FONT_5X8},
     pixelcolor::BinaryColor,
     prelude::*,
-    primitives::{Line, PrimitiveStyle, Rectangle},
+    primitives::{Circle, Line, PrimitiveStyle, Rectangle},
     text::{Alignment, Baseline, Text, TextStyleBuilder},
 };
 
@@ -114,27 +114,32 @@ where
     )
     .draw(display)?;
 
+    // The Turing needs a spare row under the plot for its bit dots.
     let top = if turing.is_some() { 21 } else { 9 };
-    const BOT: i32 = 54;
-    let height = BOT - top;
+    let bot = if turing.is_some() { 45 } else { 54 };
+    let height = bot - top;
     // Lane meters share the free header space beside the USB indicator.
     const LANE_METER_BASELINE: i32 = 8;
 
-    let to_y = |lv: f32| BOT - (lv.clamp(0.0, 1.0) * height as f32) as i32;
+    let to_y = |lv: f32| bot - (lv.clamp(0.0, 1.0) * height as f32) as i32;
 
-    let level = |x: u32| current.shape.level_at(x);
-
-    // The Turing window: dashed lines at the bottom and top of the CV range.
+    // A Turing machine is drawn as its register: one stage per segment, a
+    // vertical bar for the stage's level and a dot below for its bit. Static,
+    // so it only redraws when the register changes.
     if let ShapeUi::Turing(params) = &current.shape {
         let dotted = PrimitiveStyle::with_stroke(BinaryColor::On, 1);
         let bottom = params.bottom as u16;
-        let top = (bottom + params.span as u16).min(127);
+        let range_top = (bottom + params.span as u16).min(127);
         draw_dotted_h(display, to_y(bottom as f32 / 127.0), dotted)?;
-        if top != bottom {
-            draw_dotted_h(display, to_y(top as f32 / 127.0), dotted)?;
+        if range_top != bottom {
+            draw_dotted_h(display, to_y(range_top as f32 / 127.0), dotted)?;
         }
+        draw_turing_stages(display, params, to_y)?;
+        draw_lane_levels(display, &snapshot.lanes, LANE_METER_BASELINE)?;
+        return Ok(());
     }
 
+    let level = |x: u32| current.shape.level_at(x);
     let mut prev_y = to_y(level(0));
     for x in 1u32..128 {
         let y = to_y(level(x));
@@ -165,6 +170,38 @@ where
 
     draw_lane_levels(display, &snapshot.lanes, LANE_METER_BASELINE)?;
 
+    Ok(())
+}
+
+/// Draws one vertical bar and one bit dot per register stage.
+fn draw_turing_stages<D>(
+    display: &mut D,
+    params: &crate::ui::TuringParams,
+    to_y: impl Fn(f32) -> i32,
+) -> Result<(), D::Error>
+where
+    D: DrawTarget<Color = BinaryColor>,
+{
+    let stroke = PrimitiveStyle::with_stroke(BinaryColor::On, 1);
+    let fill = PrimitiveStyle::with_fill(BinaryColor::On);
+    let stages = params.length.max(1) as i32;
+    let width = 128 / stages;
+    let center = width / 2;
+    // The dots sit below the plot, above the bottom label row.
+    let dot_y = 50;
+
+    for stage in 0..stages {
+        let x = stage * width + center;
+        let level = params.stage_level(stage as u32);
+        Line::new(Point::new(x, to_y(0.0)), Point::new(x, to_y(level)))
+            .into_styled(stroke)
+            .draw(display)?;
+
+        let style = if params.bit(stage as u32) { fill } else { stroke };
+        Circle::new(Point::new(x - 1, dot_y - 1), 3)
+            .into_styled(style)
+            .draw(display)?;
+    }
     Ok(())
 }
 

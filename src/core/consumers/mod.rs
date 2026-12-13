@@ -26,7 +26,8 @@ pub use self::lane::{LaneMode, ModLaneConsumer};
 pub use self::noop::Noop;
 pub use self::octave::Octave;
 pub use self::quantizer::Quantizer;
-pub use self::turing::{HISTORY_LEN, TuringState};
+pub use self::window::LevelWindow;
+pub use self::turing::TuringState;
 
 /// One address per physical control: four sliders times two banks.
 pub const CONTROL_SLOTS: usize = 8;

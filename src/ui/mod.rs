@@ -8,7 +8,6 @@ mod envelope_plot;
 mod section;
 mod selection;
 mod snapshot;
-mod turing_plot;
 
 pub use buttons::{ButtonDebouncer, take_next_release};
 pub use controller::{Controller, UiEvent};
@@ -17,7 +16,6 @@ pub use encoder::EncoderDecoder;
 pub(crate) use envelope_plot::{envelope_plot_level, lfo_plot_level};
 pub use section::Section;
 pub use selection::Selection;
-pub(crate) use turing_plot::turing_plot_level;
 
 #[cfg(test)]
 mod test;
@@ -61,7 +59,8 @@ impl ShapeUi {
         match self {
             Self::Envelope(envelope) => envelope_plot_level(envelope, x),
             Self::Lfo(lfo) => lfo_plot_level(lfo, x),
-            Self::Turing(turing) => turing_plot_level(turing, x),
+            // The Turing is drawn as discrete stages, never sampled.
+            Self::Turing(_) => 0.5,
             Self::Passthrough => 0.5,
         }
     }
@@ -70,12 +69,11 @@ impl ShapeUi {
 /// The Turing buffer and window the display plots.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct TuringParams {
-    pub history: [u8; crate::core::HISTORY_LEN],
-    pub history_len: u8,
+    pub register: u32,
+    pub length: u8,
     pub bottom: u8,
     pub span: u8,
     pub lock: u8,
-    pub length: u8,
 }
 
 impl TuringParams {
@@ -85,6 +83,20 @@ impl TuringParams {
     pub fn flip_percent(&self) -> u32 {
         let flip = 127 - self.lock as u32;
         (flip * 200 + 127) / (2 * 127)
+    }
+
+    /// The register bit for one loop stage.
+    pub fn bit(&self, stage: u32) -> bool {
+        stage < self.length as u32 && (self.register >> stage) & 1 != 0
+    }
+
+    /// That stage's CV level, mapped through the window.
+    pub fn stage_level(&self, stage: u32) -> f32 {
+        let window = crate::core::LevelWindow {
+            bottom: self.bottom,
+            span: self.span,
+        };
+        window.apply(self.bit(stage) as u8 as f32)
     }
 }
 

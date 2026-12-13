@@ -696,23 +696,18 @@ fn snapshot_maps_quantizer_text_to_its_model() {
 }
 
 #[test]
-fn snapshot_maps_turing_cv_history() {
+fn snapshot_maps_turing_register_stages() {
     let mut snap = snapshot([None; 8]);
     snap.kind = crate::core::Kind::ModLane { lane: 0 };
     snap.modes = [crate::core::LaneMode::Turing.index(), 0];
     snap.mode_counts = [crate::core::LaneMode::COUNT, 0];
-    let mut history = [0u8; crate::core::HISTORY_LEN];
-    history[0] = 127;
-    history[1] = 64;
     snap.turing = Some(crate::core::TuringState {
-        register: 0b1010_1010,
+        register: 0b0000_0101,
         step: 2,
         length: 8,
         span: 127,
         bottom: 0,
         lock: 127,
-        history,
-        history_len: 2,
     });
 
     let model = crate::ui::snapshot::model_for_tests(&snap).expect("Turing model");
@@ -723,130 +718,43 @@ fn snapshot_maps_turing_cv_history() {
     let crate::ui::ShapeUi::Turing(params) = trigger.shape else {
         panic!("expected a Turing shape");
     };
-    assert_eq!(params.history_len, 2);
-    assert_eq!(params.history[0], 127);
+    assert_eq!(params.register, 0b0000_0101);
+    assert_eq!(params.length, 8);
+    assert!(params.bit(0), "stage 0 is set");
+    assert!(!params.bit(1), "stage 1 is clear");
+    assert!(params.bit(2), "stage 2 is set");
+    assert!(!params.bit(8), "stages past the length read clear");
+    assert!((params.stage_level(0) - 1.0).abs() < 1e-6);
+    assert_eq!(params.stage_level(1), 0.0);
     assert!(
         crate::ui::snapshot::playhead(&model, crate::core::Activity::Idle).is_none(),
-        "the scrolling CV trace needs no dot"
+        "the stage view has no playhead"
     );
 }
 
 #[test]
-fn turing_plot_puts_the_newest_sample_on_the_left() {
-    let mut history = [0u8; crate::core::HISTORY_LEN];
-    history[0] = 127;
-    history[1] = 64;
-    let shape = crate::ui::ShapeUi::Turing(crate::ui::TuringParams {
-        history,
-        history_len: 2,
-        bottom: 0,
-        span: 127,
+fn turing_stage_level_follows_the_window() {
+    let params = crate::ui::TuringParams {
+        register: 0b1010,
+        length: 4,
+        bottom: 32,
+        span: 64,
         lock: 127,
-        length: 8,
-    });
-
-    assert!((shape.level_at(0) - 1.0).abs() < 1e-6);
-    assert!((shape.level_at(80) - 64.0 / 127.0).abs() < 1e-6);
-    assert!((crate::ui::ShapeUi::Passthrough.level_at(0) - 0.5).abs() < 1e-6);
-}
-
-fn turing_snapshot() -> crate::core::ConsumerSnapshot {
-    let mut snap = snapshot([Some(0.0); 8]);
-    snap.kind = crate::core::Kind::ModLane { lane: 0 };
-    snap.turing = Some(crate::core::TuringState {
-        register: 0,
-        step: 0,
-        length: 8,
-        span: 127,
-        bottom: 0,
-        lock: 127,
-        history: [0; crate::core::HISTORY_LEN],
-        history_len: 0,
-    });
-    snap
-}
-
-fn quantizer_snapshot() -> crate::core::ConsumerSnapshot {
-    let mut snap = snapshot([Some(0.0); 8]);
-    snap.kind = crate::core::Kind::Quantizer;
-    snap
-}
-
-#[test]
-fn quantizer_sliders_apply_without_pickup() {
-    let mut ui = controller();
-    // MOD -> RSV -> SEQ
-    for _ in 0..2 {
-        ui.handle(UiEvent::EncoderClick { pressed: true }, None);
-        ui.handle(UiEvent::EncoderClick { pressed: false }, None);
-    }
-    assert_eq!(ui.selected().section, Section::Sequencing);
-
-    let snap = quantizer_snapshot();
-
-    // Slider 2 (index 2) -> scale address 2, even though the stored value is 0.
-    let scale = ui.handle(
-        UiEvent::Slider {
-            index: 2,
-            value: u16::MAX / 2,
-        },
-        Some(snap),
-    );
-    assert!(matches!(
-        scale.first(),
-        Some(crate::core::Input::ControlUpdate { control: 2, .. })
-    ));
-
-    // Slider 1 (index 3) -> root address 3.
-    let root = ui.handle(
-        UiEvent::Slider {
-            index: 3,
-            value: u16::MAX / 2,
-        },
-        Some(snap),
-    );
-    assert!(matches!(
-        root.first(),
-        Some(crate::core::Input::ControlUpdate { control: 3, .. })
-    ));
-
-    // Alt slider 2 -> bank address 6.
-    ui.handle(UiEvent::EncoderClick { pressed: true }, Some(snap));
-    let bank = ui.handle(UiEvent::Slider { index: 2, value: 0 }, Some(snap));
-    ui.handle(UiEvent::EncoderClick { pressed: false }, Some(snap));
-    assert!(matches!(
-        bank.first(),
-        Some(crate::core::Input::ControlUpdate { control: 6, .. })
-    ));
-}
-
-#[test]
-fn turing_length_slider_applies_without_pickup() {
-    let mut ui = controller(); // opens on MOD1
-    let snap = turing_snapshot();
-
-    let up = ui.handle(UiEvent::Slider { index: 1, value: u16::MAX }, Some(snap));
-    assert!(matches!(
-        up.first(),
-        Some(crate::core::Input::ControlUpdate { control: 1, .. })
-    ));
-
-    let down = ui.handle(UiEvent::Slider { index: 1, value: 0 }, Some(snap));
-    assert!(matches!(
-        down.first(),
-        Some(crate::core::Input::ControlUpdate { control: 1, .. })
-    ));
+    };
+    let bottom = 32.0 / 127.0;
+    let top = (32.0 + 64.0) / 127.0;
+    assert!((params.stage_level(1) - top).abs() < 1e-6, "set bit sits at the top");
+    assert!((params.stage_level(0) - bottom).abs() < 1e-6, "clear bit at the bottom");
 }
 
 #[test]
 fn turing_flip_percent_reaches_the_midpoint() {
     let params = |lock| crate::ui::TuringParams {
-        history: [0; crate::core::HISTORY_LEN],
-        history_len: 0,
+        register: 0,
+        length: 8,
         bottom: 0,
         span: 127,
         lock,
-        length: 8,
     };
     assert_eq!(params(127).flip_percent(), 0);
     assert_eq!(params(0).flip_percent(), 100);

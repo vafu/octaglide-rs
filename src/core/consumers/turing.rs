@@ -18,9 +18,6 @@ use super::rate::Rate;
 use super::window::LevelWindow;
 
 pub const MAX_LENGTH: u8 = 32;
-/// Samples kept for the CV scope; newest first.
-pub const HISTORY_LEN: usize = 64;
-const HISTORY_INTERVAL_MS: u32 = 16;
 const RNG_SEED: u32 = 0x9E37_79B9;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -60,8 +57,6 @@ pub struct TuringState {
     pub span: u8,
     pub bottom: u8,
     pub lock: u8,
-    pub history: [u8; HISTORY_LEN],
-    pub history_len: u8,
 }
 
 #[derive(Debug)]
@@ -80,9 +75,6 @@ pub struct Turing {
     looping: bool,
     steps_done: u32,
     finished: bool,
-    history: [u8; HISTORY_LEN],
-    history_len: u8,
-    history_elapsed: u32,
 }
 
 impl Turing {
@@ -102,9 +94,6 @@ impl Turing {
             looping: false,
             steps_done: 0,
             finished: false,
-            history: [0; HISTORY_LEN],
-            history_len: 0,
-            history_elapsed: 0,
         };
         turing.target = turing.level_for(turing.register);
         turing.current = turing.target;
@@ -123,8 +112,6 @@ impl Turing {
             span: self.window.span,
             bottom: self.window.bottom,
             lock: self.lock,
-            history: self.history,
-            history_len: self.history_len,
         }
     }
 
@@ -199,18 +186,6 @@ impl Turing {
         self.register = value;
         self.step %= self.length();
         self.target = self.level_for(self.register);
-    }
-
-    fn push_history(&mut self, value: f32) {
-        let mut i = HISTORY_LEN - 1;
-        while i > 0 {
-            self.history[i] = self.history[i - 1];
-            i -= 1;
-        }
-        self.history[0] = to_u8(value);
-        if self.history_len < HISTORY_LEN as u8 {
-            self.history_len += 1;
-        }
     }
 
     fn shift(&mut self) {
@@ -296,9 +271,6 @@ impl Modulation for Turing {
         self.elapsed_ms = self.rate.period_ms();
         self.target = self.level_for(self.register);
         self.current = self.target;
-        self.history_len = 0;
-        self.history_elapsed = 0;
-        self.push_history(self.current);
     }
 
     fn gate(&mut self, _open: bool) {}
@@ -330,12 +302,6 @@ impl Modulation for Turing {
             let max_move = delta_ms as f32 / slew_ms;
             let move_by = (self.target - self.current).clamp(-max_move, max_move);
             self.current += move_by;
-        }
-        if self.history_elapsed.saturating_add(delta_ms) >= HISTORY_INTERVAL_MS {
-            self.history_elapsed = 0;
-            self.push_history(self.current);
-        } else {
-            self.history_elapsed += delta_ms;
         }
         Some(self.current)
     }

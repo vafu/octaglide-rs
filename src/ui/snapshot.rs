@@ -52,14 +52,11 @@ pub fn model(snapshot: &ConsumerSnapshot) -> Option<UiModel> {
                         ShapeUi::Lfo(params)
                     }
                     LaneMode::Turing => ShapeUi::Turing(crate::ui::TuringParams {
-                        history: snapshot
-                            .turing
-                            .map_or([0; crate::core::HISTORY_LEN], |state| state.history),
-                        history_len: snapshot.turing.map_or(0, |state| state.history_len),
+                        register: snapshot.turing.map_or(0, |state| state.register),
+                        length: snapshot.turing.map_or(8, |state| state.length),
                         bottom: snapshot.turing.map_or(0, |state| state.bottom),
                         span: snapshot.turing.map_or(127, |state| state.span),
                         lock: snapshot.turing.map_or(127, |state| state.lock),
-                        length: snapshot.turing.map_or(8, |state| state.length),
                     }),
                     _ => {
                         let mut params = EnvelopeParams {
