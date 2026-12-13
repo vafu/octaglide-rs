@@ -93,7 +93,10 @@ fn lock_sets_the_flip_probability() {
     let mut turing = slow_turing(1.0, LOCKED);
     assert_eq!(turing.flip_probability(), 0.0, "5pm locks the loop");
     turing.set_control(2, MOBIUS);
-    assert!((turing.flip_probability() - 1.0).abs() < 1e-6, "7pm inverts");
+    assert!(
+        (turing.flip_probability() - 1.0).abs() < 1e-6,
+        "7pm inverts"
+    );
     // Noon is the panel's midpoint: five bits in ten flip.
     turing.set_control(2, 0.5);
     assert!((turing.flip_probability() - 0.5).abs() < 0.01);
@@ -167,7 +170,10 @@ fn short_loops_keep_full_resolution() {
     turing.set_control(4, 0.0);
 
     turing.set_register(0b1111);
-    assert!((turing.level() - 1.0).abs() < 1e-6, "four set bits reach the top");
+    assert!(
+        (turing.level() - 1.0).abs() < 1e-6,
+        "four set bits reach the top"
+    );
     turing.set_register(0b0000);
     assert_eq!(turing.level(), 0.0);
     // A 4-step loop spans the whole window; the old 8-bit read gave 1/255.
@@ -193,4 +199,24 @@ fn locked_loop_emits_a_repeating_cv_sequence() {
         levels.iter().any(|level| *level != levels[0]),
         "the loop is not a constant"
     );
+}
+
+#[test]
+fn short_mobius_loop_doubles_to_two_periods() {
+    // Length 2 with every bit inverted: the register alternates through four
+    // states, so the CV repeats every 2*length steps, not every length.
+    let mut turing = slow_turing((2.0 - 1.0) / 31.0, MOBIUS);
+    assert_eq!(turing.length(), 2);
+    let mut levels = [0.0f32; 4];
+    for level in levels.iter_mut() {
+        step(&mut turing);
+        *level = turing.level();
+    }
+    assert_ne!(levels[0], levels[2], "the second half is the complement");
+    let mut again = [0.0f32; 4];
+    for level in again.iter_mut() {
+        step(&mut turing);
+        *level = turing.level();
+    }
+    assert_eq!(levels, again, "the Mobius loop repeats after 2*length steps");
 }
