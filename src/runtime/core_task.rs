@@ -142,6 +142,10 @@ pub async fn run_core<C: Clock>(
     let mut loop_state = CoreLoop::new(core, &mut ui, &midi, &mut output);
     loop_state.publish();
     let mut last_tick = C::now_ms();
+    let mut stats_at = last_tick;
+    let mut max_delta = 0u32;
+    let mut stalls = 0u32;
+    let mut reported_full = 0u32;
 
     loop {
         let receive = receiver.recv();
@@ -158,8 +162,27 @@ pub async fn run_core<C: Clock>(
                 let now = C::now_ms();
                 let delta = now.wrapping_sub(last_tick);
                 last_tick = now;
+                max_delta = max_delta.max(delta);
+                if delta > 20 {
+                    stalls += 1;
+                }
                 loop_state.tick(delta).await;
             }
+        }
+
+        let now = C::now_ms();
+        if now.wrapping_sub(stats_at) >= 2000 {
+            stats_at = now;
+            let full = crate::output::full_count();
+            log::info!(
+                "core 2s: max tick {} ms, stalls {}, output full {}",
+                max_delta,
+                stalls,
+                full.wrapping_sub(reported_full)
+            );
+            reported_full = full;
+            max_delta = 0;
+            stalls = 0;
         }
     }
 }

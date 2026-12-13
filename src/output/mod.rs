@@ -6,13 +6,18 @@ use rtic_sync::channel::{Receiver, Sender};
 use crate::core::VoiceOutput;
 
 /// Counts output-queue saturation without spamming the log at CV rates.
+static FULL: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
+
 pub fn note_full() {
-    use core::sync::atomic::{AtomicU32, Ordering};
-    static FULL: AtomicU32 = AtomicU32::new(0);
+    use core::sync::atomic::Ordering;
     let count = FULL.fetch_add(1, Ordering::Relaxed) + 1;
     if count % 250 == 1 {
         log::warn!("output queue full ({count} waits)");
     }
+}
+
+pub fn full_count() -> u32 {
+    FULL.load(core::sync::atomic::Ordering::Relaxed)
 }
 
 pub const OUTPUT_CHANNEL_CAPACITY: usize = 128;
