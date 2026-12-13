@@ -348,10 +348,10 @@ mod app {
     ///
     /// P5 (GPIO4_IO08, module pin 7) is pulled high and grounded by the old
     /// reset switch. Both edges are captured so the UI can use it as a held
-    /// modifier; a hold longer than [`SHIFT_RESET_HOLD_MS`] still resets the MCU.
+    /// modifier.
     #[task(
         binds = GPIO4_COMBINED_0_15,
-        local = [shift_btn, shift_sender, shift_pressed_at: Option<u32> = None],
+        local = [shift_btn, shift_sender],
         priority = 4
     )]
     fn shift_button_isr(cx: shift_button_isr::Context) {

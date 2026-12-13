@@ -39,9 +39,6 @@ fn handle_button<P>(pin: &gpio::Input<P>, sender: &mut ButtonSender, index: u8, 
         .ok();
 }
 
-/// Hold this long and the shift button resets the MCU instead.
-pub const SHIFT_RESET_HOLD_MS: u32 = 3000;
-
 pub fn handle_shift_interrupt(cx: crate::app::shift_button_isr::Context<'_>) {
     let now_ms = Systick::now().duration_since_epoch().to_millis();
     let pin = cx.local.shift_btn;
@@ -51,15 +48,6 @@ pub fn handle_shift_interrupt(cx: crate::app::shift_button_isr::Context<'_>) {
     pin.clear_triggered();
 
     let pressed = !pin.is_set();
-    if pressed {
-        *cx.local.shift_pressed_at = Some(now_ms);
-    } else if let Some(since) = cx.local.shift_pressed_at.take()
-        && now_ms.wrapping_sub(since) >= SHIFT_RESET_HOLD_MS
-    {
-        // Escape hatch: the switch used to be the reset button.
-        cortex_m::peripheral::SCB::sys_reset();
-    }
-
     cx.local
         .shift_sender
         .try_send(ButtonEdge {
