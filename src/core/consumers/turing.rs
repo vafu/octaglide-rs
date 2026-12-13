@@ -87,6 +87,10 @@ pub struct Turing {
     elapsed_ms: f32,
     current: f32,
     target: f32,
+    /// Output at the last clock, the start of the phase ramp.
+    ramp_start: f32,
+    /// One-pole state for the low-smoothness glide.
+    lp_state: f32,
     rng: u32,
     looping: bool,
     steps_done: u32,
@@ -106,6 +110,8 @@ impl Turing {
             elapsed_ms: 0.0,
             current: 0.0,
             target: 0.0,
+            ramp_start: 0.0,
+            lp_state: 0.0,
             rng: RNG_SEED,
             looping: false,
             steps_done: 0,
@@ -113,6 +119,8 @@ impl Turing {
         };
         turing.target = turing.level_for(turing.register);
         turing.current = turing.target;
+        turing.ramp_start = turing.target;
+        turing.lp_state = turing.target;
         turing
     }
 
@@ -185,7 +193,42 @@ impl Turing {
         self.target = self.level_for(self.register);
     }
 
+    /// Marbles-style lag: a one-pole glide blended with a phase-warped ramp.
+    ///
+    /// The ramp is driven by the position inside the step, so it always
+    /// completes exactly at the next clock, whatever the tempo. The one-pole
+    /// term gives the slower, never-quite-arriving glide at low smoothness.
+    fn smooth(&mut self, delta_ms: u32, period: f32) {
+        let smoothness = from_u8(self.smoothing);
+        let phase = (self.elapsed_ms / period).clamp(0.0, 1.0);
+
+        // One-pole coefficient: a fraction of the clock rate, scaled over
+        // seven octaves. Near zero smoothness it is forced to unity.
+        let phase_step = delta_ms as f32 / period;
+        let mut frequency = phase_step * 0.25 * libm::powf(2.0, 7.0 * (1.0 - smoothness));
+        if frequency >= 1.0 {
+            frequency = 1.0;
+        }
+        if smoothness <= 0.05 {
+            frequency += 20.0 * (0.05 - smoothness) * (1.0 - frequency);
+        }
+        self.lp_state += frequency * (self.target - self.lp_state);
+
+        // Phase-warped ramp: raised cosine, crossfaded toward linear as
+        // smoothness falls.
+        let warped = 0.5 - 0.5 * libm::cosf(core::f32::consts::PI * phase);
+        let linearity = ((1.0 - smoothness) * 5.0).clamp(0.0, 1.0);
+        let interp_phase = warped + (phase - warped) * linearity;
+        let interp = self.ramp_start + (self.target - self.ramp_start) * interp_phase;
+
+        // High smoothness uses the ramp; low smoothness uses the glide.
+        let interp_amount = ((smoothness - 0.6) * 5.0).clamp(0.0, 1.0);
+        self.current = self.lp_state + (interp - self.lp_state) * interp_amount;
+    }
+
     fn shift(&mut self) {
+        // The glide starts from whatever the output was at the clock edge.
+        self.ramp_start = self.current;
         let length = self.length();
         let last = (self.register >> (length - 1)) & 1;
         let invert = self.next_random() < self.flip_probability();
@@ -203,7 +246,14 @@ impl Turing {
     pub(crate) fn set_register(&mut self, register: u32) {
         self.register = register & self.mask();
         self.target = self.level_for(self.register);
+    }
+
+    /// Snaps the output to the target, bypassing smoothing.
+    #[cfg(test)]
+    pub(crate) fn snap(&mut self) {
         self.current = self.target;
+        self.ramp_start = self.target;
+        self.lp_state = self.target;
     }
 }
 
@@ -240,8 +290,7 @@ impl Controllable for Turing {
             }
             TuringControl::Length => {
                 let span = (MAX_LENGTH - MIN_LENGTH) as f32;
-                self.length_index =
-                    libm::roundf(value * span) as u8 + MIN_LENGTH - 1;
+                self.length_index = libm::roundf(value * span) as u8 + MIN_LENGTH - 1;
                 self.register &= self.mask();
                 self.step %= self.length();
                 self.ensure_pattern();
@@ -272,6 +321,8 @@ impl Modulation for Turing {
         self.elapsed_ms = self.rate.period_ms();
         self.target = self.level_for(self.register);
         self.current = self.target;
+        self.ramp_start = self.target;
+        self.lp_state = self.target;
     }
 
     fn gate(&mut self, _open: bool) {}
@@ -296,14 +347,7 @@ impl Modulation for Turing {
             }
         }
 
-        let slew_ms = from_u8(self.smoothing) * period;
-        if slew_ms <= 0.0 {
-            self.current = self.target;
-        } else {
-            let max_move = delta_ms as f32 / slew_ms;
-            let move_by = (self.target - self.current).clamp(-max_move, max_move);
-            self.current += move_by;
-        }
+        self.smooth(delta_ms, period);
         Some(self.current)
     }
 

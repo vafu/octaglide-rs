@@ -160,10 +160,12 @@ fn newest_bit_is_the_most_significant() {
 
     // Only the newest bit set: it carries the MSB weight.
     turing.set_register(0b0000_0001);
+    turing.snap();
     assert!((turing.level() - 128.0 / 255.0).abs() < 1e-6);
 
     // Only the oldest of the eight read stages set: it carries the LSB.
     turing.set_register(0b1000_0000);
+    turing.snap();
     assert!((turing.level() - 1.0 / 255.0).abs() < 1e-6);
 }
 
@@ -174,14 +176,17 @@ fn short_loops_keep_full_resolution() {
     turing.set_control(4, 0.0);
 
     turing.set_register(0b1111);
+    turing.snap();
     assert!(
         (turing.level() - 1.0).abs() < 1e-6,
         "four set bits reach the top"
     );
     turing.set_register(0b0000);
+    turing.snap();
     assert_eq!(turing.level(), 0.0);
     // A 4-step loop spans the whole window; the old 8-bit read gave 1/255.
     turing.set_register(0b0001);
+    turing.snap();
     assert!((turing.level() - 8.0 / 15.0).abs() < 1e-6);
 }
 
@@ -274,9 +279,86 @@ fn mobius_doubles_a_full_sixteen_step_loop() {
     for _ in 0..16 {
         step(&mut turing);
     }
-    assert_eq!(turing.state().register, !start & 0xFFFF, "the second half inverts");
+    assert_eq!(
+        turing.state().register,
+        !start & 0xFFFF,
+        "the second half inverts"
+    );
     for _ in 0..16 {
         step(&mut turing);
     }
-    assert_eq!(turing.state().register, start, "the full period is 32 steps");
+    assert_eq!(
+        turing.state().register,
+        start,
+        "the full period is 32 steps"
+    );
+}
+
+#[test]
+fn smoothing_zero_is_instant() {
+    let mut turing = slow_turing(len_value(8), LOCKED);
+    turing.set_control(6, 0.0); // no smoothing
+    turing.set_register(0b0000_0000);
+    turing.set_looping(true);
+    turing.start();
+    turing.advance(0);
+    // Force a large target change and advance one tick.
+    turing.set_register(0b1111_1111);
+    turing.advance(1);
+    assert!(
+        (turing.level() - 1.0).abs() < 1e-6,
+        "no smoothing jumps straight to the target"
+    );
+}
+
+#[test]
+fn smoothing_max_ramps_across_the_step() {
+    let mut turing = slow_turing(len_value(8), LOCKED);
+    turing.set_control(6, 1.0); // maximum smoothing
+    turing.set_register(0b0000_0000);
+    turing.set_looping(true);
+    turing.start();
+    turing.advance(0);
+
+    // Target jumps to full scale at this step.
+    turing.set_register(0b1111_1111);
+    turing.advance(0);
+    let start = turing.level();
+
+    // Half a step later the ramp is near the midpoint, not at the target.
+    turing.advance(PERIOD_MS / 2);
+    let mid = turing.level();
+    assert!(
+        (mid - 0.5).abs() < 0.15,
+        "half a step lands near the midpoint, got {mid}"
+    );
+    assert!(mid > start, "the ramp is rising");
+}
+
+#[test]
+fn smoothing_is_tempo_relative() {
+    // The same smoothness must finish the ramp at the step, whatever the clock.
+    for speed in [0.0f32, 0.5] {
+        let mut turing = Turing::new();
+        turing.set_control(3, speed); // clock speed
+        turing.set_control(7, 0.0);
+        turing.set_control(6, 1.0); // max smoothing
+        turing.set_control(1, len_value(8));
+        turing.set_control(2, LOCKED);
+        turing.set_register(0b0000_0000);
+        turing.set_looping(true);
+        turing.start();
+        turing.advance(0);
+
+        let period = turing.rate.period_ms();
+        turing.set_register(0b1111_1111);
+        turing.advance(0);
+        // Just before the next clock the ramp has arrived.
+        turing.advance(period as u32 - 1);
+        assert!(
+            turing.level() > 0.9,
+            "speed {speed}: ramp reaches the target at the step, got {}",
+            turing.level()
+        );
+    }
 }
