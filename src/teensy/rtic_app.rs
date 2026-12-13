@@ -293,7 +293,14 @@ mod app {
         output: OutputSender,
         ui_writer: crate::ui::UiWriter,
     ) -> ! {
-        crate::runtime::run_core::<SystickClock>(cx.local.core, receiver, output, ui_writer).await
+        crate::runtime::run_core::<SystickClock>(
+            cx.local.core,
+            receiver,
+            output,
+            ui_writer,
+            &crate::teensy::FlashStateStore,
+        )
+        .await
     }
 
     #[task(priority = 1)]

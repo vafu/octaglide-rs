@@ -1064,12 +1064,17 @@ fn lane_output_is_rate_limited_and_change_gated() {
 fn midi_clock_sets_the_status_tempo() {
     let (output, _receiver) = voice_outputs();
     let mut core = super::Core::new(output);
-    for tick in 0..48u32 {
+    block_on(core.process(Input::Clock {
+        kind: super::ClockKind::Start,
+        at_ms: 0,
+    }));
+    for _ in 0..12 {
         block_on(core.process(Input::Clock {
             kind: super::ClockKind::Tick,
-            at_ms: tick * 21,
+            at_ms: 0,
         }));
     }
+    block_on(core.advance(250));
     let bpm = core.status(VoiceId(0), super::Slot(8)).bpm;
     assert!((bpm - 119.05).abs() < 1.0, "bpm {bpm}");
 }

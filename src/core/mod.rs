@@ -8,6 +8,7 @@ mod modulator;
 mod notes;
 mod routing;
 mod scales;
+mod state;
 mod tempo;
 mod voice;
 
@@ -33,6 +34,7 @@ pub use self::routing::{Kind, LABELS, Routes, lane_cc};
 #[cfg(test)]
 pub use self::routing::{PATCH, ROUTES};
 pub use self::scales::{FixedName, MAX_NAME};
+pub use self::state::{STATE_BYTES, STATE_VERSION, crc32};
 pub use self::tempo::{ClockKind, ClockState};
 
 #[cfg(target_os = "none")]

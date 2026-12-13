@@ -114,6 +114,7 @@ impl Core {
 
     /// Advances every timed consumer by one tick.
     pub async fn advance(&mut self, delta_ms: u32) {
+        self.clock.advance(delta_ms);
         let clock = self.clock.state();
         let mut out = OutputEvents::new();
         for voice in self.voices.iter_mut() {

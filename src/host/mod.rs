@@ -4,6 +4,7 @@ mod clock;
 mod display;
 mod input;
 mod midi;
+mod state;
 
 use std::time::Instant;
 
@@ -59,11 +60,16 @@ async fn application() {
     let ui_reader = handles.ui_reader;
     let receiver = handles.app_receiver;
 
+    let state_path = std::env::var("OCTAGLIDE_STATE")
+        .unwrap_or_else(|_| ".octaglide-state".to_owned());
+    let store: &'static dyn crate::runtime::StateStore =
+        Box::leak(Box::new(state::FileStateStore::new(state_path)));
     let core_task = run_core::<TokioClock>(
         core,
         receiver,
         handles.output_sender.clone(),
         handles.ui_writer.clone(),
+        store,
     );
     let button_task = run_buttons::<TokioClock>(handles.button_receiver, handles.app_sender.clone());
     let midi_task =

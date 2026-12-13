@@ -45,15 +45,20 @@ pub trait ClockSource {
     fn state(&self) -> ClockState;
 }
 
-/// MIDI 24-PPQN clock with a median tempo estimate.
+/// MIDI 24-PPQN clock.
+///
+/// Tempo is derived from the number of ticks observed over wall time, not from
+/// per-message timestamps: the event queue can deliver a burst of clock bytes
+/// at once, which would make intervals look meaningless.
 #[derive(Debug)]
 pub struct MidiClock {
     bpm: f32,
     running: bool,
-    last_at_ms: Option<u32>,
-    intervals: [u32; MIDI_PPQN as usize],
-    head: usize,
-    len: usize,
+    /// Set once a Start/Continue/Stop was seen; before that, clock ticks alone
+    /// imply the source is running.
+    transport_seen: bool,
+    ticks: u32,
+    elapsed_ms: u32,
 }
 
 impl MidiClock {
@@ -61,10 +66,9 @@ impl MidiClock {
         Self {
             bpm: 0.0,
             running: false,
-            last_at_ms: None,
-            intervals: [0; MIDI_PPQN as usize],
-            head: 0,
-            len: 0,
+            transport_seen: false,
+            ticks: 0,
+            elapsed_ms: 0,
         }
     }
 
@@ -72,69 +76,50 @@ impl MidiClock {
         self.bpm
     }
 
-    pub fn on_event(&mut self, kind: ClockKind, at_ms: u32) {
+    pub fn on_event(&mut self, kind: ClockKind, _at_ms: u32) {
         match kind {
             ClockKind::Tick => {
-                // Tempo is learned from the tick spacing whether or not the
-                // transport is running, so a host can send clock first.
-                if let Some(last) = self.last_at_ms {
-                    let interval = at_ms.wrapping_sub(last);
-                    if (2..=2_000).contains(&interval) {
-                        self.push_interval(interval);
-                        self.estimate();
-                    }
+                self.ticks = self.ticks.saturating_add(1);
+                if !self.transport_seen {
+                    self.running = true;
                 }
-                self.last_at_ms = Some(at_ms);
             }
             ClockKind::Start => {
-                // Restart from scratch so a stale interval cannot skew tempo.
                 self.running = true;
-                self.last_at_ms = None;
-                self.head = 0;
-                self.len = 0;
+                self.transport_seen = true;
+                self.ticks = 0;
+                self.elapsed_ms = 0;
             }
             ClockKind::Continue => {
                 self.running = true;
-                self.last_at_ms = None;
+                self.transport_seen = true;
             }
             ClockKind::Stop => {
                 self.running = false;
-                self.last_at_ms = None;
+                self.transport_seen = true;
             }
         }
     }
 
-    fn push_interval(&mut self, interval: u32) {
-        self.intervals[self.head] = interval;
-        self.head = (self.head + 1) % self.intervals.len();
-        if self.len < self.intervals.len() {
-            self.len += 1;
-        }
-    }
-
-    /// Median of the recent tick intervals, converted to BPM.
-    fn estimate(&mut self) {
-        if self.len == 0 {
+    /// Folds wall time into the tempo estimate; call once per core tick.
+    pub fn advance(&mut self, delta_ms: u32) {
+        if !self.running {
             return;
         }
-        let mut sorted = [0u32; MIDI_PPQN as usize];
-        sorted[..self.len].copy_from_slice(&self.intervals[..self.len]);
-        // Insertion sort: 24 entries, and far smaller than the generic sort.
-        let mut i = 1;
-        while i < self.len {
-            let value = sorted[i];
-            let mut j = i;
-            while j > 0 && sorted[j - 1] > value {
-                sorted[j] = sorted[j - 1];
-                j -= 1;
-            }
-            sorted[j] = value;
-            i += 1;
+        self.elapsed_ms = self.elapsed_ms.saturating_add(delta_ms);
+        if self.elapsed_ms < 250 {
+            return;
         }
-        let median = sorted[self.len / 2];
-        if median > 0 {
-            self.bpm = 60_000.0 / (median as f32 * MIDI_PPQN as f32);
+        if self.ticks > 0 {
+            let bpm = self.ticks as f32 * 60_000.0 / (MIDI_PPQN as f32 * self.elapsed_ms as f32);
+            self.bpm = if self.bpm > 0.0 {
+                (self.bpm + bpm) * 0.5
+            } else {
+                bpm
+            };
         }
+        self.ticks = 0;
+        self.elapsed_ms = 0;
     }
 }
 
@@ -165,23 +150,29 @@ mod tests {
     }
 
     #[test]
-    fn estimates_120_bpm_from_24_ppqn() {
+    fn estimates_120_bpm_from_ticks_over_time() {
         let mut clock = MidiClock::new();
-        // 21 ms per tick is 60000 / (21 * 24) = 119 BPM.
-        for i in 0..48 {
-            clock.on_event(ClockKind::Tick, i * 21);
+        // 12 ticks per 250 ms is 120 BPM at 24 PPQN.
+        for _ in 0..12 {
+            clock.on_event(ClockKind::Tick, 0);
         }
-        assert!((clock.bpm() - 119.05).abs() < 1.0, "bpm {}", clock.bpm());
+        clock.advance(250);
+        assert!((clock.bpm() - 120.0).abs() < 1.0, "bpm {}", clock.bpm());
+        for _ in 0..12 {
+            clock.on_event(ClockKind::Tick, 0);
+        }
+        clock.advance(250);
+        assert!((clock.bpm() - 120.0).abs() < 1.0, "bpm {}", clock.bpm());
     }
 
     #[test]
-    fn transport_gates_the_clock() {
+    fn clock_alone_implies_running_until_a_transport_arrives() {
         let mut clock = MidiClock::new();
+        clock.on_event(ClockKind::Tick, 0);
+        assert!(clock.state().running);
         clock.on_event(ClockKind::Stop, 0);
         assert!(!clock.state().running);
-        clock.on_event(ClockKind::Start, 10);
-        assert!(clock.state().running);
-        clock.on_event(ClockKind::Continue, 20);
+        clock.on_event(ClockKind::Start, 0);
         assert!(clock.state().running);
     }
 
