@@ -271,7 +271,11 @@ impl Controllable for Turing {
                 self.ensure_pattern();
                 self.target = self.level_for(self.register);
             }
-            TuringControl::Lock => self.lock = to_u8(value),
+            TuringControl::Lock => {
+                self.lock = to_u8(value);
+                // Locking a loop with no variation would freeze it forever.
+                self.ensure_pattern();
+            }
             TuringControl::Speed => self.rate.speed = to_u8(value),
             TuringControl::Bottom => {
                 self.window.bottom = to_u8(value);

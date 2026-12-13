@@ -231,6 +231,7 @@ fn shrinking_length_avoids_a_dead_locked_loop() {
     let mut turing = slow_turing((8.0 - 1.0) / 31.0, LOCKED);
     turing.set_register(0b0000_0000);
     turing.set_control(1, (2.0 - 1.0) / 31.0); // length 2
+    turing.set_control(2, LOCKED); // and lock it
     assert_eq!(turing.length(), 2);
 
     let mut levels = [0.0f32; 2];
