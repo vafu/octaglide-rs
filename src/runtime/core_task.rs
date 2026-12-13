@@ -11,10 +11,10 @@ use crate::{
 };
 
 /// Milliseconds between animation ticks.
-pub const TICK_MS: u32 = 5;
+pub const TICK_MS: u32 = 10;
 
-/// Redraw the animated display at most once every this many ticks (15 fps).
-const ANIMATION_DIVISOR: u8 = 13;
+/// Redraw the animated display at 15 fps (7 x 10 ms).
+const ANIMATION_DIVISOR: u8 = 7;
 
 /// Core's event loop: dispatch one input, then publish UI status.
 ///

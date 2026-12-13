@@ -125,7 +125,7 @@ fn animation_publishes_at_15_fps() {
         loop_state.publish();
         let _ = handles.ui_reader.try_read().expect("initial publish");
 
-        for _ in 0..12 {
+        for _ in 0..6 {
             loop_state.tick(5).await;
             while handles.output_receiver.try_recv().is_ok() {}
         }
@@ -137,7 +137,7 @@ fn animation_publishes_at_15_fps() {
         loop_state.tick(5).await;
         assert!(
             handles.ui_reader.try_read().is_some(),
-            "the 13th tick publishes animation"
+            "the 7th tick publishes animation"
         );
     });
 }

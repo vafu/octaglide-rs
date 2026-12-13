@@ -59,15 +59,6 @@ impl LaneMode {
     }
 }
 
-/// Ceiling on how often one lane emits CV.
-///
-/// A lane is advanced every tick (200 Hz). Every lane value goes out as a
-/// 14-bit pair (two CCs), and sixteen lanes at 100 Hz is 3200 messages/s --
-/// three times what a 31.25 kbaud MIDI cable can carry. A 30 Hz ceiling keeps
-/// sixteen lanes at ~970 messages/s, under the wire's ~1040 message/s budget,
-/// and is still smooth for CV.
-const MIN_EMIT_MS: u32 = 33;
-
 /// One step of the 14-bit wire resolution; smaller changes are not sent.
 const MIN_EMIT_STEP: f32 = 1.0 / 16384.0;
 
@@ -150,7 +141,6 @@ pub struct ModLaneConsumer {
     /// Last level emitted on the wire, for change detection.
     last_emitted: Option<f32>,
     /// Milliseconds since the last emission, for rate limiting.
-    since_emit_ms: u32,
     /// Toggle 0: synchronise the rate to the transport.
     sync: bool,
 }
@@ -194,7 +184,6 @@ impl ModLaneConsumer {
             input_cc: Self::owned_ccs_for(lane)[0],
             last_input: None,
             last_emitted: None,
-            since_emit_ms: MIN_EMIT_MS,
             sync: false,
         };
         if !trigger.note_triggered() {
@@ -372,14 +361,12 @@ impl Timed for ModLaneConsumer {
             }
         };
 
-        self.since_emit_ms = self.since_emit_ms.saturating_add(delta_ms);
         let changed = self
             .last_emitted
             .is_none_or(|last| (last - level).abs() >= MIN_EMIT_STEP);
-        if !changed || self.since_emit_ms < MIN_EMIT_MS {
+        if !changed {
             return None;
         }
-        self.since_emit_ms = 0;
         self.last_emitted = Some(level);
 
         let mut out = OutputEvents::new();
