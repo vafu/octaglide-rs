@@ -286,3 +286,36 @@ fn turing_hollow_dot_is_a_square() {
     assert!(!lit(cx, cy), "the inside stays hollow");
 }
 
+
+#[test]
+fn turing_bars_start_at_the_window_floor() {
+    // A bottom offset must lift the whole staircase: a clear bit draws no bar
+    // below the floor, not one down to the panel edge.
+    let snapshot = DisplaySnapshot {
+        track: 0,
+        voice: 0,
+        section: crate::ui::Section::Modulation,
+        lane: 0,
+        usb_connected: true,
+        model: Some(UiModel::ModTrigger(ModTriggerUi {
+            name: "TURING",
+            trigger: crate::core::Trigger::FREE_LOOP,
+            shape: ShapeUi::Turing(crate::ui::TuringParams {
+                register: 0, // every bit clear
+                length: 8,
+                bottom: 64,
+                span: 63,
+                lock: 127,
+            }),
+        })),
+        playhead: None,
+        lanes: [None; crate::core::LANE_COUNT],
+    };
+    let mut display = TestDisplay::new();
+    draw_snapshot(&mut display, &snapshot).expect("Turing stages draw");
+
+    // Floor is at bottom/127 of the plot; below it only the dots remain.
+    let stage_x = 8;
+    let below_floor = (38..=44).any(|y| display.pixels[(y * 128 + stage_x) as usize]);
+    assert!(!below_floor, "no bar is drawn below the window floor");
+}

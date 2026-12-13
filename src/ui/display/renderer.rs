@@ -217,11 +217,14 @@ where
     let center = width / 2;
     // The dots sit below the plot, above the bottom label row.
     let dot_y = 50;
+    // Bars start at the window's floor, not the panel's, so an offset shifts
+    // the whole staircase up with it.
+    let floor = crate::core::from_u8(params.bottom);
 
     for stage in 0..stages {
         let x = stage * width + center;
         let level = params.stage_level(stage as u32);
-        Line::new(Point::new(x, to_y(0.0)), Point::new(x, to_y(level)))
+        Line::new(Point::new(x, to_y(floor)), Point::new(x, to_y(level)))
             .into_styled(stroke)
             .draw(display)?;
 
