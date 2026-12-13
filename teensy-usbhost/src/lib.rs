@@ -156,13 +156,22 @@ pub fn get_device_info() -> (u16, u16) {
 /// - `task()` must be called regularly for the message to be transmitted
 /// - The message must be a valid MIDI message with proper status byte
 pub fn send_midi(msg: &midi_msg::MidiMsg) {
+    send_midi_no_task(msg);
+    task();
+}
+
+/// Queues a message without pumping the host state machine.
+///
+/// Call [`task`] separately: the host loop does this every 10 ms, and the
+/// output bus batches it so a flood of CCs does not run the USB stack once
+/// per message at dispatch priority.
+pub fn send_midi_no_task(msg: &midi_msg::MidiMsg) {
     let bytes = msg.to_midi();
     if !bytes.is_empty() && bytes.len() <= 16 {
         unsafe {
             cpp_send_midi(bytes.as_ptr(), bytes.len() as u8);
         }
     }
-    task();
 }
 
 /// Device information structure
