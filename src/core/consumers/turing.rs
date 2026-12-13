@@ -367,6 +367,15 @@ impl Modulation for Turing {
 
     fn set_sync(&mut self, on: bool) {
         self.rate.sync = on;
+        if on && self.clock.running && self.clock.bpm > 0.0 {
+            let step = self.rate.cycle_beats();
+            let period = self.rate.period_ms(self.clock);
+            if step > 0.0 && period.is_finite() {
+                let position = self.clock.beats / step;
+                let fraction = position - libm::floorf(position);
+                self.elapsed_ms = fraction * period;
+            }
+        }
     }
 
     fn reset_clock(&mut self) {

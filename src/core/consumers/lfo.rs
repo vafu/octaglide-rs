@@ -259,6 +259,14 @@ impl Modulation for Lfo {
 
     fn set_sync(&mut self, on: bool) {
         self.sync = on;
+        if on && self.clock.running && self.clock.bpm > 0.0 {
+            let rate = self.params.rate();
+            let cycle = Rate { sync: true, ..rate }.cycle_beats();
+            if cycle > 0.0 {
+                let position = self.clock.beats / cycle;
+                self.phase = position - libm::floorf(position);
+            }
+        }
     }
 
     fn reset_clock(&mut self) {
@@ -299,6 +307,24 @@ pub fn preview_level(params: &LfoParams, x: u32) -> f32 {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn enabling_sync_snaps_the_phase_to_the_beat_grid() {
+        let quarter = (0..128u8)
+            .find(|speed| crate::core::division_for(*speed).label == "1/4")
+            .expect("1/4 division is reachable");
+        let mut lfo = super::Lfo::new();
+        lfo.set_control(3, quarter as f32 / 127.0);
+        lfo.set_control(7, 0.0);
+        lfo.advance(10);
+        lfo.set_clock(crate::core::ClockState {
+            bpm: 120.0,
+            running: true,
+            beats: 0.3,
+        });
+        lfo.set_sync(true);
+        assert!((lfo.phase - 0.3).abs() < 1e-3, "phase was {}", lfo.phase);
+    }
+
     use super::*;
 
     #[test]

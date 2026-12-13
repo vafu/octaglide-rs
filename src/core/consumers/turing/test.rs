@@ -379,6 +379,7 @@ fn synced_period_follows_the_division_and_tempo() {
     let clock = crate::core::ClockState {
         bpm: 120.0,
         running: true,
+    beats: 0.0,
     };
     assert!((rate.period_ms(clock) - 500.0).abs() < 1.0);
 
@@ -392,6 +393,7 @@ fn synced_period_follows_the_division_and_tempo() {
     let fast = crate::core::ClockState {
         bpm: 240.0,
         running: true,
+    beats: 0.0,
     };
     assert!((rate.period_ms(fast) - 250.0).abs() < 1.0);
 }
@@ -404,6 +406,7 @@ fn transport_stop_holds_a_synced_loop() {
     turing.set_clock(crate::core::ClockState {
         bpm: 120.0,
         running: false,
+    beats: 0.0,
     });
     let before = turing.state().register;
     turing.advance(200);
@@ -413,6 +416,7 @@ fn transport_stop_holds_a_synced_loop() {
     turing.set_clock(crate::core::ClockState {
         bpm: 120.0,
         running: true,
+    beats: 0.0,
     });
     turing.advance(200);
     assert_ne!(turing.state().register, before, "running advances");
@@ -425,6 +429,7 @@ fn transport_start_aligns_the_loop() {
     turing.set_clock(crate::core::ClockState {
         bpm: 120.0,
         running: true,
+    beats: 0.0,
     });
     for _ in 0..4 {
         turing.advance(200);
@@ -441,6 +446,7 @@ fn synced_speed_direction_matches_free_mode() {
     let clock = crate::core::ClockState {
         bpm: 120.0,
         running: true,
+    beats: 0.0,
     };
     let slow = Rate {
         speed: 0,
@@ -453,4 +459,27 @@ fn synced_speed_direction_matches_free_mode() {
         sync: true,
     };
     assert!(slow.period_ms(clock) > fast.period_ms(clock));
+}
+
+#[test]
+fn enabling_sync_snaps_the_step_to_the_beat_grid() {
+    let quarter = (0..128u8)
+        .find(|speed| crate::core::division_for(*speed).label == "1/4")
+        .expect("1/4 division is reachable");
+    let mut turing = Turing::new();
+    turing.set_control(3, quarter as f32 / 127.0);
+    turing.set_control(7, 0.0);
+    turing.set_control(1, len_value(8));
+    // 0.3 beats into the transport: a 1/4 step is 0.3 of the way (150 ms).
+    turing.set_clock(crate::core::ClockState {
+        bpm: 120.0,
+        running: true,
+        beats: 0.3,
+    });
+    turing.set_sync(true);
+    assert!(
+        (turing.elapsed_ms - 150.0).abs() < 1.0,
+        "elapsed was {}",
+        turing.elapsed_ms
+    );
 }

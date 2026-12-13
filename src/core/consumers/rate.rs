@@ -145,6 +145,11 @@ impl Rate {
         }
     }
 
+    /// Length of one cycle or step, in quarter-note beats, when synced.
+    pub fn cycle_beats(&self) -> f32 {
+        division_for(self.speed).beats / self.sync_multiplier()
+    }
+
     /// Period of one cycle or step in milliseconds, in either mode.
     pub fn period_ms(&self, clock: ClockState) -> f32 {
         if self.sync {

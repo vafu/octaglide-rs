@@ -17,6 +17,8 @@ pub enum ClockKind {
 pub struct ClockState {
     pub bpm: f32,
     pub running: bool,
+    /// Quarter-note beats since the transport started.
+    pub beats: f32,
 }
 
 impl ClockState {
@@ -24,6 +26,7 @@ impl ClockState {
     pub const UNKNOWN: Self = Self {
         bpm: 0.0,
         running: false,
+        beats: 0.0,
     };
 
     /// Musical beats elapsed over `delta_ms` of wall time.
@@ -54,6 +57,7 @@ pub trait ClockSource {
 pub struct MidiClock {
     bpm: f32,
     running: bool,
+    beats: f32,
     /// Set once a Start/Continue/Stop was seen; before that, clock ticks alone
     /// imply the source is running.
     transport_seen: bool,
@@ -66,6 +70,7 @@ impl MidiClock {
         Self {
             bpm: 0.0,
             running: false,
+            beats: 0.0,
             transport_seen: false,
             ticks: 0,
             elapsed_ms: 0,
@@ -83,12 +88,16 @@ impl MidiClock {
                 if !self.transport_seen {
                     self.running = true;
                 }
+                if self.running {
+                    self.beats += 1.0 / MIDI_PPQN as f32;
+                }
             }
             ClockKind::Start => {
                 self.running = true;
                 self.transport_seen = true;
                 self.ticks = 0;
                 self.elapsed_ms = 0;
+                self.beats = 0.0;
             }
             ClockKind::Continue => {
                 self.running = true;
@@ -134,6 +143,7 @@ impl ClockSource for MidiClock {
         ClockState {
             bpm: self.bpm,
             running: self.running,
+            beats: self.beats,
         }
     }
 }
@@ -181,6 +191,7 @@ mod tests {
         let clock = ClockState {
             bpm: 120.0,
             running: true,
+            beats: 0.0,
         };
         assert!((clock.beats(500) - 1.0).abs() < 1e-6);
         let stopped = ClockState {

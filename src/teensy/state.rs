@@ -5,7 +5,7 @@
 //! loop during a save. The host simulator keeps the same state format, so the
 //! model and restore logic stay testable; only the board backend is a no-op.
 
-use crate::runtime::{StateStore};
+use crate::runtime::StateStore;
 
 #[derive(Debug)]
 pub struct FlashStateStore;

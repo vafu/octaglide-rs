@@ -8,7 +8,7 @@ mod app {
         output::{OutputReceiver, OutputSender},
         runtime::RuntimeStorage,
         teensy::{
-            SystickClock, UartMidiBus, UsbMidiBus,
+            FlashStateStore, SystickClock, UartMidiBus, UsbMidiBus,
             hardware::{handle_buttons_gpio3_interrupt, handle_buttons_gpio4_interrupt, handle_encoder_interrupt},
             midi::Bus,
         },
@@ -298,7 +298,7 @@ mod app {
             receiver,
             output,
             ui_writer,
-            &crate::teensy::FlashStateStore,
+            &FlashStateStore,
         )
         .await
     }
