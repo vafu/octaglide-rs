@@ -20,8 +20,8 @@ fn channel<T, const N: usize>() -> (Sender<'static, T, N>, Receiver<'static, T, 
 }
 
 fn voice_outputs() -> (
-    Sender<'static, OutputMessage, 32>,
-    Receiver<'static, OutputMessage, 32>,
+    Sender<'static, OutputMessage, { crate::output::OUTPUT_CHANNEL_CAPACITY }>,
+    Receiver<'static, OutputMessage, { crate::output::OUTPUT_CHANNEL_CAPACITY }>,
 ) {
     channel()
 }

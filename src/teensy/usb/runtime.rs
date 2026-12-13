@@ -31,19 +31,20 @@ pub async fn run_host(mut sender: CoreSender) -> ! {
             );
         }
         let connected = usbhost::midi_connected();
-        if reported != Some(connected)
-            && sender
+        if reported != Some(connected) && !sender.is_full() {
+            if sender
                 .try_send(AppEvent::Ui(UiEvent::UsbConnection { connected }))
                 .is_ok()
-        {
-            reported = Some(connected);
-            if connected {
-                let (vendor, product) = usbhost::get_device_info();
-                log::info!(
-                    "USB MIDI device CONNECTED - VID:{:04X} PID:{:04X}",
-                    vendor,
-                    product
-                );
+            {
+                reported = Some(connected);
+                if connected {
+                    let (vendor, product) = usbhost::get_device_info();
+                    log::info!(
+                        "USB MIDI device CONNECTED - VID:{:04X} PID:{:04X}",
+                        vendor,
+                        product
+                    );
+                }
             }
         }
         Systick::delay(10.millis()).await;

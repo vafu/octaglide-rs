@@ -5,7 +5,7 @@ use rtic_sync::channel::{Receiver, Sender};
 
 use crate::ui::UiEvent;
 
-pub const APP_EVENT_CAPACITY: usize = 16;
+pub const APP_EVENT_CAPACITY: usize = 64;
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum AppEvent {

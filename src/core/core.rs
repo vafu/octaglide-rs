@@ -179,6 +179,9 @@ impl Core {
 
     async fn emit(&mut self, messages: impl IntoIterator<Item = super::VoiceOutput>) {
         for msg in messages {
+            if self.output.is_full() {
+                crate::output::note_full();
+            }
             self.output.send(OutputMessage::Semantic(msg)).await.ok();
         }
     }

@@ -73,11 +73,17 @@ impl<'a> CoreLoop<'a> {
                         if routed == Routed::Unhandled
                             && matches!(input, crate::core::Input::Control { .. })
                         {
+                            if self.output.is_full() {
+                                crate::output::note_full();
+                            }
                             self.output.send(OutputMessage::Raw(msg.clone())).await.ok();
                         }
                     }
                 } else {
                     // Unhandled message (clock, sysex, LSB CC, ...): forward raw.
+                    if self.output.is_full() {
+                        crate::output::note_full();
+                    }
                     self.output.send(OutputMessage::Raw(msg)).await.ok();
                 }
             }
