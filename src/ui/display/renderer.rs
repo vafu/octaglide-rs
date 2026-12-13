@@ -246,7 +246,10 @@ where
         return Ok(());
     }
 
-    let level = |x: u32| shape.level_at(x);
+    // Resample the 0..127 preview onto the body width so a full cycle ends
+    // where it starts, and so the playhead lands on the drawn line.
+    let sample = |x: u32| x * 127 / (WIDTH - 1);
+    let level = |x: u32| shape.level_at(sample(x));
     let mut previous = to_y(level(0));
     for x in 1..WIDTH {
         let y = to_y(level(x));
