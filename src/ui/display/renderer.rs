@@ -10,8 +10,7 @@ use embedded_graphics::{
 
 use crate::core::LABELS;
 use crate::ui::{
-    BarCell, ContextGlyph, DisplaySnapshot, GlobalGlyph, MiniState, PolarityGlyph, ShapeUi, UiModel,
-    VOICE_NAMES,
+    BarCell, ContextGlyph, DisplaySnapshot, GlobalGlyph, MiniState, ShapeUi, UiModel, VOICE_NAMES,
     draw_bar, draw_glyph_strip,
 };
 
@@ -43,7 +42,6 @@ where
             GlobalGlyph::None
         },
         context_glyph(snapshot),
-        polarity_glyph(snapshot),
         snapshot.sync,
     )?;
 
@@ -60,17 +58,6 @@ fn mode_label(snapshot: &DisplaySnapshot) -> &'static str {
         Some(UiModel::Octave(_)) => "Octave",
         Some(UiModel::Glider(_)) => "Glide",
         None => "",
-    }
-}
-
-fn polarity_glyph(snapshot: &DisplaySnapshot) -> PolarityGlyph {
-    if !matches!(snapshot.model, Some(UiModel::ModTrigger(_))) {
-        return PolarityGlyph::None;
-    }
-    if snapshot.bipolar {
-        PolarityGlyph::Bipolar
-    } else {
-        PolarityGlyph::Unipolar
     }
 }
 
@@ -280,7 +267,10 @@ where
     }
 
     if let ShapeUi::Lfo(_) = shape {
-        draw_dotted_h(display, to_y(0.5), dotted)?;
+        // The axis is the CV zero line: centre for bipolar, bottom for
+        // unipolar. Its position shows the lane's polarity without a glyph.
+        let zero = if snapshot.bipolar { 0.5 } else { 0.0 };
+        draw_dotted_h(display, to_y(zero), dotted)?;
     }
 
     if let Some(head) = snapshot.playhead {

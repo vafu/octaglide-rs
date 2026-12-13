@@ -18,7 +18,7 @@ pub(crate) use envelope_plot::{envelope_plot_level, lfo_plot_level};
 pub use section::Section;
 pub use selection::Selection;
 pub use widgets::{
-    BarCell, ContextGlyph, GlobalGlyph, MiniState, PolarityGlyph, draw_bar, draw_glyph_strip,
+    BarCell, ContextGlyph, GlobalGlyph, MiniState, draw_bar, draw_glyph_strip,
 };
 
 #[cfg(test)]

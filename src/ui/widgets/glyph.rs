@@ -13,13 +13,6 @@ pub enum GlobalGlyph {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum PolarityGlyph {
-    None,
-    Unipolar,
-    Bipolar,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ContextGlyph {
     None,
     Once,
@@ -33,7 +26,6 @@ pub fn draw_glyph_strip<D>(
     rect: Rectangle,
     global: GlobalGlyph,
     context: ContextGlyph,
-    polarity: PolarityGlyph,
     sync: bool,
 ) -> Result<(), D::Error>
 where
@@ -90,42 +82,6 @@ where
                 .into_styled(stroke)
                 .draw(display)?;
             Line::new(Point::new(x, top + 3), Point::new(x + 4, top + 3))
-                .into_styled(stroke)
-                .draw(display)?;
-        }
-    }
-
-    // CV polarity: an up arrow for unipolar, a plus-minus for bipolar.
-    match polarity {
-        PolarityGlyph::None => {}
-        PolarityGlyph::Unipolar => {
-            let y = rect.top_left.y + 37;
-            Line::new(Point::new(x + 2, y), Point::new(x + 2, y - 5))
-                .into_styled(stroke)
-                .draw(display)?;
-            Line::new(Point::new(x + 2, y - 5), Point::new(x, y - 3))
-                .into_styled(stroke)
-                .draw(display)?;
-            Line::new(Point::new(x + 2, y - 5), Point::new(x + 4, y - 3))
-                .into_styled(stroke)
-                .draw(display)?;
-        }
-        PolarityGlyph::Bipolar => {
-            // A double-headed arrow: the lane spans -5 V to +5 V.
-            let y = rect.top_left.y + 32;
-            Line::new(Point::new(x + 2, y - 5), Point::new(x + 2, y + 5))
-                .into_styled(stroke)
-                .draw(display)?;
-            Line::new(Point::new(x + 2, y - 5), Point::new(x, y - 3))
-                .into_styled(stroke)
-                .draw(display)?;
-            Line::new(Point::new(x + 2, y - 5), Point::new(x + 4, y - 3))
-                .into_styled(stroke)
-                .draw(display)?;
-            Line::new(Point::new(x + 2, y + 5), Point::new(x, y + 3))
-                .into_styled(stroke)
-                .draw(display)?;
-            Line::new(Point::new(x + 2, y + 5), Point::new(x + 4, y + 3))
                 .into_styled(stroke)
                 .draw(display)?;
         }
