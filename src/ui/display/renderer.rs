@@ -173,10 +173,11 @@ where
     Ok(())
 }
 
-/// Draws one bit dot: a 6x4 rounded outline, filled when the bit is set.
+/// Draws one bit dot: a 5x5 rounded square, filled when the bit is set.
 ///
 /// The corners are clipped so the hollow dot reads as a ring rather than a
-/// box, without the doubled corner pixels a small circle produces.
+/// box, without the doubled corner pixels a small circle produces. The shape
+/// is square, so it stays symmetric at every loop length.
 fn draw_bit_dot<D>(display: &mut D, cx: i32, cy: i32, set: bool) -> Result<(), D::Error>
 where
     D: DrawTarget<Color = BinaryColor>,
@@ -188,14 +189,15 @@ where
             .draw(display)
     };
     // Top and bottom edges are inset by one pixel; the sides span the middle.
-    line(cx - 1, cy - 1, cx + 2, cy - 1)?;
-    line(cx - 1, cy + 2, cx + 2, cy + 2)?;
+    line(cx - 1, cy - 2, cx + 1, cy - 2)?;
+    line(cx - 1, cy + 2, cx + 1, cy + 2)?;
     if set {
-        line(cx - 2, cy, cx + 3, cy)?;
-        line(cx - 2, cy + 1, cx + 3, cy + 1)?;
+        line(cx - 2, cy - 1, cx + 2, cy - 1)?;
+        line(cx - 2, cy, cx + 2, cy)?;
+        line(cx - 2, cy + 1, cx + 2, cy + 1)?;
     } else {
-        line(cx - 2, cy, cx - 2, cy + 1)?;
-        line(cx + 3, cy, cx + 3, cy + 1)?;
+        line(cx - 2, cy - 1, cx - 2, cy + 1)?;
+        line(cx + 2, cy - 1, cx + 2, cy + 1)?;
     }
     Ok(())
 }

@@ -247,7 +247,6 @@ fn turing_draws_one_bar_and_one_dot_per_stage() {
     assert!(display.lit_pixels() > 0);
 }
 
-
 #[test]
 fn turing_hollow_dot_is_a_square() {
     let snapshot = DisplaySnapshot {
@@ -278,12 +277,12 @@ fn turing_hollow_dot_is_a_square() {
     let lit = |x: i32, y: i32| display.pixels[(y * 128 + x) as usize];
     let cx = 8; // centre of stage 0
     let cy = 50;
-    assert!(lit(cx - 1, cy - 1), "top edge is lit");
-    assert!(lit(cx + 2, cy - 1), "top edge is lit");
+    assert!(lit(cx - 1, cy - 2), "top edge is lit");
+    assert!(lit(cx + 1, cy - 2), "top edge is lit");
     assert!(lit(cx - 2, cy), "left edge is lit");
-    assert!(lit(cx + 3, cy + 1), "right edge is lit");
-    assert!(!lit(cx - 2, cy - 1), "top-left corner is clipped");
-    assert!(!lit(cx + 3, cy + 2), "bottom-right corner is clipped");
+    assert!(lit(cx + 2, cy + 1), "right edge is lit");
+    assert!(!lit(cx - 2, cy - 2), "top-left corner is clipped");
+    assert!(!lit(cx + 2, cy + 2), "bottom-right corner is clipped");
     assert!(!lit(cx, cy), "the inside stays hollow");
 }
 
