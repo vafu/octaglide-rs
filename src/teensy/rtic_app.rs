@@ -58,7 +58,7 @@ mod app {
         tx_bus: Bus, // USB output; owned by midi_dispatch
         led: board::Led,
         core: Core,
-        shift_btn: gpio::Input<pins::P7>,
+        shift_btn: gpio::Input<pins::P5>,
         shift_sender: ButtonSender,
         button1: gpio::Input<pins::P28>,
         button2: gpio::Input<pins::P29>,
@@ -141,14 +141,16 @@ mod app {
         let button_sender = handles.button_sender;
         let midi_controller = MidiController::new();
 
-        // The reset switch connects P7 to ground. It is now a UI shift button,
-        // so it needs both edges; a long hold still resets the MCU.
+        // The old reset switch is physically on Teensy pin 7 (P5, GPIO4_IO08);
+        // the schematic net calls it P7, but pad 7 of the module row is P5.
+        // It is now a UI shift button, so it needs both edges; a long hold
+        // still resets the MCU.
         iomuxc::configure(
-            &mut pins.p7,
+            &mut pins.p5,
             iomuxc::Config::zero().set_pull_keeper(Some(iomuxc::PullKeeper::Pullup100k)),
         );
-        let shift_btn = gpio2.input(pins.p7);
-        gpio2.set_interrupt(&shift_btn, Some(gpio::Trigger::EitherEdge));
+        let shift_btn = gpio4.input(pins.p5);
+        gpio4.set_interrupt(&shift_btn, Some(gpio::Trigger::EitherEdge));
 
         // The encoder connects A/B/click to P39/P40/P41 and common/switch to ground.
         // The PCB supplies external pullups and debounce capacitors on all three signals.
@@ -344,11 +346,11 @@ mod app {
 
     /// Shift button interrupt handler.
     ///
-    /// P7 (GPIO2_IO17) is pulled high and grounded by the old reset switch.
-    /// Both edges are captured so the UI can use it as a held modifier; a hold
-    /// longer than [`SHIFT_RESET_HOLD_MS`] still resets the MCU.
+    /// P5 (GPIO4_IO08, module pin 7) is pulled high and grounded by the old
+    /// reset switch. Both edges are captured so the UI can use it as a held
+    /// modifier; a hold longer than [`SHIFT_RESET_HOLD_MS`] still resets the MCU.
     #[task(
-        binds = GPIO2_COMBINED_16_31,
+        binds = GPIO4_COMBINED_0_15,
         local = [shift_btn, shift_sender, shift_pressed_at: Option<u32> = None],
         priority = 4
     )]

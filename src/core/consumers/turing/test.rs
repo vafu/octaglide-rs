@@ -379,7 +379,7 @@ fn synced_period_follows_the_division_and_tempo() {
     let clock = crate::core::ClockState {
         bpm: 120.0,
         running: true,
-    beats: 0.0,
+        beats: 0.0,
     };
     assert!((rate.period_ms(clock) - 500.0).abs() < 1.0);
 
@@ -393,7 +393,7 @@ fn synced_period_follows_the_division_and_tempo() {
     let fast = crate::core::ClockState {
         bpm: 240.0,
         running: true,
-    beats: 0.0,
+        beats: 0.0,
     };
     assert!((rate.period_ms(fast) - 250.0).abs() < 1.0);
 }
@@ -406,7 +406,7 @@ fn transport_stop_holds_a_synced_loop() {
     turing.set_clock(crate::core::ClockState {
         bpm: 120.0,
         running: false,
-    beats: 0.0,
+        beats: 0.0,
     });
     let before = turing.state().register;
     turing.advance(200);
@@ -416,7 +416,7 @@ fn transport_stop_holds_a_synced_loop() {
     turing.set_clock(crate::core::ClockState {
         bpm: 120.0,
         running: true,
-    beats: 0.0,
+        beats: 0.0,
     });
     turing.advance(200);
     assert_ne!(turing.state().register, before, "running advances");
@@ -429,7 +429,7 @@ fn transport_start_aligns_the_loop() {
     turing.set_clock(crate::core::ClockState {
         bpm: 120.0,
         running: true,
-    beats: 0.0,
+        beats: 0.0,
     });
     for _ in 0..4 {
         turing.advance(200);
@@ -446,7 +446,7 @@ fn synced_speed_direction_matches_free_mode() {
     let clock = crate::core::ClockState {
         bpm: 120.0,
         running: true,
-    beats: 0.0,
+        beats: 0.0,
     };
     let slow = Rate {
         speed: 0,

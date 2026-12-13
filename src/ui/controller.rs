@@ -192,11 +192,7 @@ impl Controller {
                     match modifiers {
                         0b01 => {
                             if let Some(consumer) = snapshot.as_ref() {
-                                let on = !consumer
-                                    .toggles
-                                    .get(slot)
-                                    .copied()
-                                    .unwrap_or(false);
+                                let on = !consumer.toggles.get(slot).copied().unwrap_or(false);
                                 updates
                                     .push(Input::Toggle {
                                         voice: self.selected.voice,
