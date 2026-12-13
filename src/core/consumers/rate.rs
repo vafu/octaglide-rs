@@ -13,24 +13,78 @@ pub struct Division {
 
 /// Divisions offered by the synced rate control, slowest last.
 pub const DIVISIONS: [Division; 18] = [
-    Division { label: "1/64", beats: 1.0 / 16.0 },
-    Division { label: "1/32T", beats: 1.0 / 12.0 },
-    Division { label: "1/32", beats: 1.0 / 8.0 },
-    Division { label: "1/16T", beats: 1.0 / 6.0 },
-    Division { label: "1/16", beats: 1.0 / 4.0 },
-    Division { label: "1/16D", beats: 3.0 / 8.0 },
-    Division { label: "1/8T", beats: 1.0 / 3.0 },
-    Division { label: "1/8", beats: 0.5 },
-    Division { label: "1/8D", beats: 3.0 / 4.0 },
-    Division { label: "1/4T", beats: 2.0 / 3.0 },
-    Division { label: "1/4", beats: 1.0 },
-    Division { label: "1/4D", beats: 1.5 },
-    Division { label: "1/2T", beats: 4.0 / 3.0 },
-    Division { label: "1/2", beats: 2.0 },
-    Division { label: "1/2D", beats: 3.0 },
-    Division { label: "1 bar", beats: 4.0 },
-    Division { label: "2 bars", beats: 8.0 },
-    Division { label: "4 bars", beats: 16.0 },
+    Division {
+        label: "1/64",
+        beats: 1.0 / 16.0,
+    },
+    Division {
+        label: "1/32T",
+        beats: 1.0 / 12.0,
+    },
+    Division {
+        label: "1/32",
+        beats: 1.0 / 8.0,
+    },
+    Division {
+        label: "1/16T",
+        beats: 1.0 / 6.0,
+    },
+    Division {
+        label: "1/16",
+        beats: 1.0 / 4.0,
+    },
+    Division {
+        label: "1/16D",
+        beats: 3.0 / 8.0,
+    },
+    Division {
+        label: "1/8T",
+        beats: 1.0 / 3.0,
+    },
+    Division {
+        label: "1/8",
+        beats: 0.5,
+    },
+    Division {
+        label: "1/8D",
+        beats: 3.0 / 4.0,
+    },
+    Division {
+        label: "1/4T",
+        beats: 2.0 / 3.0,
+    },
+    Division {
+        label: "1/4",
+        beats: 1.0,
+    },
+    Division {
+        label: "1/4D",
+        beats: 1.5,
+    },
+    Division {
+        label: "1/2T",
+        beats: 4.0 / 3.0,
+    },
+    Division {
+        label: "1/2",
+        beats: 2.0,
+    },
+    Division {
+        label: "1/2D",
+        beats: 3.0,
+    },
+    Division {
+        label: "1 bar",
+        beats: 4.0,
+    },
+    Division {
+        label: "2 bars",
+        beats: 8.0,
+    },
+    Division {
+        label: "4 bars",
+        beats: 16.0,
+    },
 ];
 
 /// The division a speed slider selects when sync is on.

@@ -726,7 +726,11 @@ fn encoder_plus_lane_button_toggles_a_control() {
     );
     assert!(matches!(
         updates.first(),
-        Some(crate::core::Input::Toggle { index: 2, on: true, .. })
+        Some(crate::core::Input::Toggle {
+            index: 2,
+            on: true,
+            ..
+        })
     ));
     let _ = ui.handle(UiEvent::EncoderClick { pressed: false }, None);
 }
