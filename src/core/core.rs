@@ -134,14 +134,17 @@ impl Core {
             self.clock.advance(delta_ms);
         }
         let clock = self.clock.state();
-        let mut out = OutputEvents::new();
-        for voice in self.voices.iter_mut() {
-            voice.set_clock(clock);
-            for msg in voice.advance(delta_ms) {
-                out.push(msg).ok();
-            }
+        // Emit each voice separately. A shared aggregate buffer silently
+        // capped the whole patch at OUTPUT_CAPACITY messages per tick, which
+        // dropped later voices' lane CVs whenever the patch was busy.
+        for index in 0..self.voices.len() {
+            let outputs = {
+                let voice = &mut self.voices[index];
+                voice.set_clock(clock);
+                voice.advance(delta_ms)
+            };
+            self.emit(outputs).await;
         }
-        self.emit(out).await;
     }
 
     pub fn snapshot(&self, voice: VoiceId, slot: Slot) -> Option<super::ConsumerSnapshot> {

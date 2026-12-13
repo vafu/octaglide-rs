@@ -31,8 +31,8 @@ pub async fn run_host(mut sender: CoreSender) -> ! {
             );
         }
         let connected = usbhost::midi_connected();
-        if reported != Some(connected) && !sender.is_full() {
-            if sender
+        if reported != Some(connected) && !sender.is_full()
+            && sender
                 .try_send(AppEvent::Ui(UiEvent::UsbConnection { connected }))
                 .is_ok()
             {
@@ -46,7 +46,6 @@ pub async fn run_host(mut sender: CoreSender) -> ! {
                     );
                 }
             }
-        }
         Systick::delay(10.millis()).await;
     }
 }

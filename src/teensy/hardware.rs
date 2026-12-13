@@ -72,8 +72,8 @@ pub fn handle_encoder_interrupt(cx: crate::app::encoder_isr::Context<'_>) {
             .local
             .encoder
             .update(cx.local.enc_a.is_set(), cx.local.enc_b.is_set());
-        if let Some(delta) = delta {
-            if cx
+        if let Some(delta) = delta
+            && cx
                 .local
                 .enc_sender
                 .try_send(AppEvent::Ui(UiEvent::Encoder {
@@ -83,7 +83,6 @@ pub fn handle_encoder_interrupt(cx: crate::app::encoder_isr::Context<'_>) {
             {
                 log::warn!("encoder: app queue full");
             }
-        }
     }
 
     handle_button(
