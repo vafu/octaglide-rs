@@ -24,7 +24,14 @@ fn unclaimed_midi_republishes_but_unchanged_display_is_suppressed() {
         let mut core = Core::new(handles.output_sender.clone());
         let mut ui = Controller::new(handles.ui_writer.clone());
         let selected = ui.selected();
-        ui.publish(core.status(selected.voice, selected.slot()));
+        let mut lanes = [None; 4];
+        for (lane, snapshot) in lanes.iter_mut().enumerate() {
+            *snapshot = core.snapshot(
+                selected.voice,
+                crate::core::Slot::of(selected.section, lane as u8),
+            );
+        }
+        ui.publish(core.status(selected.voice, selected.slot()), lanes);
         assert!(handles.ui_reader.try_read().is_some());
 
         let cc = midi_msg::MidiMsg::ChannelVoice {

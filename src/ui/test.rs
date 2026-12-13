@@ -92,22 +92,25 @@ fn publish_writes_only_when_the_display_changes() {
     let (mut ui, mut reader) = controller_with_reader();
     let target = snapshot([Some(0.5), None, None, None, None, None, None, None]);
 
-    ui.publish(status(Some(target)));
+    ui.publish(status(Some(target)), [None; 4]);
     assert!(reader.try_read().is_some());
 
-    ui.publish(status(Some(target)));
+    ui.publish(status(Some(target)), [None; 4]);
     assert!(reader.try_read().is_none());
 
-    ui.publish(status(Some(snapshot([
-        Some(0.25),
-        None,
-        None,
-        None,
-        None,
-        None,
-        None,
-        None,
-    ]))));
+    ui.publish(
+        status(Some(snapshot([
+            Some(0.25),
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+        ]))),
+        [None; 4],
+    );
     assert!(reader.try_read().is_some());
 }
 
@@ -131,7 +134,7 @@ fn slot_bridge_round_trips_sections_and_lanes() {
 #[test]
 fn publish_reports_the_three_selection_axes() {
     let (mut ui, mut reader) = controller_with_reader();
-    ui.publish(status(None));
+    ui.publish(status(None), [None; 4]);
     let display = reader.try_read().expect("publishes");
     assert_eq!(display.voice, 0);
     assert_eq!(display.section, Section::Modulation);

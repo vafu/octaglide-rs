@@ -2,12 +2,12 @@ use heapless::Vec;
 
 use crate::{
     core::{ConsumerSnapshot, Input, Kind, MAX_VOICES, ModeAxis, Status, VoiceId},
-    ui::{DisplaySnapshot, Selection, UiWriter},
+    ui::{DisplaySnapshot, MiniState, Selection, UiWriter},
 };
 
 use super::section::Section;
 use super::selection::LANES_PER_SECTION;
-use super::snapshot::{model, playhead};
+use super::snapshot::{mini_state, model, playhead};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum UiEvent {
@@ -57,9 +57,24 @@ impl Controller {
         self.selected
     }
 
-
-    pub fn publish(&mut self, status: Status) {
+    /// Publishes the selected consumer plus the four lanes of its section.
+    pub fn publish(&mut self, status: Status, lanes: [Option<ConsumerSnapshot>; 4]) {
         let model = status.consumer.as_ref().and_then(model);
+        let minis = [
+            lanes[0].as_ref().map_or(MiniState::Empty, mini_state),
+            lanes[1].as_ref().map_or(MiniState::Empty, mini_state),
+            lanes[2].as_ref().map_or(MiniState::Empty, mini_state),
+            lanes[3].as_ref().map_or(MiniState::Empty, mini_state),
+        ];
+        // A slider is waiting while its bank has not picked up the stored value.
+        let bank = self.shift_held as usize;
+        let pickup = (0..4).fold(0u8, |mask, index| {
+            if self.picked_up[index][bank] {
+                mask
+            } else {
+                mask | (1 << index)
+            }
+        });
         let display = DisplaySnapshot {
             voice: self.selected.voice.0,
             section: self.selected.section,
@@ -69,6 +84,8 @@ impl Controller {
                 .as_ref()
                 .and_then(|model| playhead(model, status.activity)),
             lanes: status.lanes,
+            minis,
+            pickup,
             model,
         };
         if self.last_published != Some(display) {
@@ -164,8 +181,7 @@ impl Controller {
             UiEvent::Button { index, pressed } if index < 4 => {
                 let slot = index as usize;
                 if pressed {
-                    let modifiers =
-                        self.encoder_held as u8 | ((self.shift_held as u8) << 1);
+                    let modifiers = self.encoder_held as u8 | ((self.shift_held as u8) << 1);
                     self.pressed_with[slot] = modifiers;
                 } else {
                     let modifiers = core::mem::take(&mut self.pressed_with[slot]);

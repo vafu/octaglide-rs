@@ -51,7 +51,7 @@ fn midi_cc_republishes_the_selected_consumer() {
 
         // Default selection is MOD1 (slot 8), a free-running LFO at full depth.
         let selected = ui.selected();
-        ui.publish(core.status(selected.voice, selected.slot()));
+        ui.publish(core.status(selected.voice, selected.slot()), [None; 4]);
         let before = handles.ui_reader.try_read().expect("initial publish");
         let depth_before = lfo_depth(&before).expect("MOD1 renders as an LFO");
         assert_eq!(depth_before, 127, "fresh LFO is at full depth");
@@ -161,7 +161,7 @@ fn untranslated_midi_still_republishes_status() {
         let mut ui = Controller::new(handles.ui_writer.clone());
         let midi = MidiController::new();
         let selected = ui.selected();
-        ui.publish(core.status(selected.voice, selected.slot()));
+        ui.publish(core.status(selected.voice, selected.slot()), [None; 4]);
         assert!(handles.ui_reader.try_read().is_some());
 
         // System real-time clock is passed through raw and not translated.

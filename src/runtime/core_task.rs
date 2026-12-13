@@ -47,10 +47,18 @@ impl<'a> CoreLoop<'a> {
     }
 
     /// Publishes the current status for the UI's selection.
+    ///
+    /// The lane bar draws the whole section, so gather all four slots too.
     pub fn publish(&mut self) {
         let selected = self.ui.selected();
         let status = self.core.status(selected.voice, selected.slot());
-        self.ui.publish(status);
+        let mut lanes = [None; 4];
+        for (lane, snapshot) in lanes.iter_mut().enumerate() {
+            *snapshot = self
+                .core
+                .snapshot(selected.voice, crate::core::Slot::of(selected.section, lane as u8));
+        }
+        self.ui.publish(status, lanes);
     }
 
     /// Handles one application event, then republishes status.

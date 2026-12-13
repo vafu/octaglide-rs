@@ -28,7 +28,7 @@ pub use self::modulator::{
 pub use self::notes::{HeldNotes, NoteKind, NoteTransition};
 #[cfg(test)]
 pub use self::routing::LANE_CC;
-pub use self::routing::{Kind, Routes, lane_cc};
+pub use self::routing::{Kind, LABELS, Routes, lane_cc};
 #[cfg(test)]
 pub use self::routing::{PATCH, ROUTES};
 pub use self::scales::{FixedName, MAX_NAME};

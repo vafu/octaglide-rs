@@ -38,6 +38,8 @@ fn signal_round_trips_a_snapshot() {
         model: None,
         playhead: None,
         lanes: [None; crate::core::LANE_COUNT],
+        minis: [crate::ui::MiniState::Empty; 4],
+        pickup: 0,
     };
     handles.ui_writer.write(snapshot);
     assert_eq!(handles.ui_reader.try_read(), Some(snapshot));

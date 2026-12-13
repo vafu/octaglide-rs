@@ -58,6 +58,8 @@ fn passthrough_snapshot() -> DisplaySnapshot {
         model: None,
         playhead: None,
         lanes: [None; crate::core::LANE_COUNT],
+        minis: [crate::ui::MiniState::Empty; 4],
+        pickup: 0,
     }
 }
 
@@ -90,6 +92,8 @@ fn envelope_snapshot() -> DisplaySnapshot {
         })),
         playhead: None,
         lanes: [None; crate::core::LANE_COUNT],
+        minis: [crate::ui::MiniState::Empty; 4],
+        pickup: 0,
     }
 }
 
@@ -120,6 +124,8 @@ fn lfo_snapshot() -> DisplaySnapshot {
         })),
         playhead: None,
         lanes: [None; crate::core::LANE_COUNT],
+        minis: [crate::ui::MiniState::Empty; 4],
+        pickup: 0,
     }
 }
 
@@ -175,6 +181,8 @@ fn quantizer_snapshot_draws_its_readout() {
         })),
         playhead: None,
         lanes: [None; crate::core::LANE_COUNT],
+        minis: [crate::ui::MiniState::Empty; 4],
+        pickup: 0,
     };
     let mut display = TestDisplay::new();
     draw_snapshot(&mut display, &snapshot).expect("quantizer readout draws");
@@ -201,6 +209,8 @@ fn turing_snapshot_draws_a_staircase() {
         })),
         playhead: Some(Playhead { x: 0.25, y: 0.5 }),
         lanes: [None; crate::core::LANE_COUNT],
+        minis: [crate::ui::MiniState::Empty; 4],
+        pickup: 0,
     };
     let mut display = TestDisplay::new();
     draw_snapshot(&mut display, &snapshot).expect("Turing plot draws");
@@ -227,15 +237,17 @@ fn turing_draws_one_bar_and_one_dot_per_stage() {
         })),
         playhead: None,
         lanes: [None; crate::core::LANE_COUNT],
+        minis: [crate::ui::MiniState::Empty; 4],
+        pickup: 0,
     };
     let mut display = TestDisplay::new();
     draw_snapshot(&mut display, &snapshot).expect("Turing stages draw");
 
     // Every stage draws a dot at its centre; hollow dots light the ring, not
     // the centre, so probe the top of the ring.
-    let dot_lit = |x: i32| (46..=54).any(|y| display.pixels[(y * 128 + x) as usize]);
+    let dot_lit = |x: i32| (41..=45).any(|y| display.pixels[(y * 128 + x) as usize]);
     for stage in 0..8 {
-        let x = stage * 16 + 8;
+        let x = 10 + stage * 14 + 7;
         assert!(dot_lit(x), "stage {stage} dot is drawn");
     }
     assert!(display.lit_pixels() > 0);
@@ -261,6 +273,8 @@ fn turing_hollow_dot_is_a_square() {
         })),
         playhead: None,
         lanes: [None; crate::core::LANE_COUNT],
+        minis: [crate::ui::MiniState::Empty; 4],
+        pickup: 0,
     };
     let mut display = TestDisplay::new();
     draw_snapshot(&mut display, &snapshot).expect("Turing dots draw");
@@ -268,8 +282,8 @@ fn turing_hollow_dot_is_a_square() {
     // The ring is rounded: edges are lit, the corners are clipped, and the
     // inside stays hollow.
     let lit = |x: i32, y: i32| display.pixels[(y * 128 + x) as usize];
-    let cx = 8; // centre of stage 0
-    let cy = 50;
+    let cx = 17; // centre of stage 0
+    let cy = 43;
     assert!(lit(cx - 1, cy - 2), "top edge is lit");
     assert!(lit(cx + 1, cy - 2), "top edge is lit");
     assert!(lit(cx - 2, cy), "left edge is lit");
@@ -278,7 +292,6 @@ fn turing_hollow_dot_is_a_square() {
     assert!(!lit(cx + 2, cy + 2), "bottom-right corner is clipped");
     assert!(!lit(cx, cy), "the inside stays hollow");
 }
-
 
 #[test]
 fn turing_bars_start_at_the_window_floor() {
@@ -302,12 +315,14 @@ fn turing_bars_start_at_the_window_floor() {
         })),
         playhead: None,
         lanes: [None; crate::core::LANE_COUNT],
+        minis: [crate::ui::MiniState::Empty; 4],
+        pickup: 0,
     };
     let mut display = TestDisplay::new();
     draw_snapshot(&mut display, &snapshot).expect("Turing stages draw");
 
     // Floor is at bottom/127 of the plot; below it only the dots remain.
-    let stage_x = 8;
-    let below_floor = (38..=44).any(|y| display.pixels[(y * 128 + stage_x) as usize]);
+    let stage_x = 17;
+    let below_floor = (30..=38).any(|y| display.pixels[(y * 128 + stage_x) as usize]);
     assert!(!below_floor, "no bar is drawn below the window floor");
 }

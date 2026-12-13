@@ -8,6 +8,7 @@ mod envelope_plot;
 mod section;
 mod selection;
 mod snapshot;
+mod widgets;
 
 pub use buttons::{ButtonDebouncer, take_next_release};
 pub use controller::{Controller, UiEvent};
@@ -16,6 +17,7 @@ pub use encoder::EncoderDecoder;
 pub(crate) use envelope_plot::{envelope_plot_level, lfo_plot_level};
 pub use section::Section;
 pub use selection::Selection;
+pub use widgets::{BarCell, ContextGlyph, GlobalGlyph, MiniState, draw_bar, draw_glyph_strip};
 
 #[cfg(test)]
 mod test;
@@ -155,6 +157,9 @@ pub struct Playhead {
     pub y: f32,
 }
 
+/// Voice names shown in the top bar.
+pub const VOICE_NAMES: [&str; crate::core::MAX_VOICES] = ["Chord", "Bass", "A", "B"];
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct DisplaySnapshot {
     pub voice: u8,
@@ -166,4 +171,8 @@ pub struct DisplaySnapshot {
     pub playhead: Option<Playhead>,
     /// Current output level of each modulation lane on this voice.
     pub lanes: [Option<f32>; crate::core::LANE_COUNT],
+    /// Compact state of each lane in the selected section, for the lane bar.
+    pub minis: [MiniState; 4],
+    /// Sliders waiting for pickup, one bit per slider.
+    pub pickup: u8,
 }

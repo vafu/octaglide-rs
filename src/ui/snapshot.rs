@@ -3,7 +3,66 @@ use crate::core::{
 };
 
 use super::envelope_plot::envelope_playhead_x;
-use crate::ui::{GliderUi, ModTriggerUi, OctaveUi, Playhead, ShapeUi, UiModel};
+use crate::ui::{GliderUi, MiniState, ModTriggerUi, OctaveUi, Playhead, ShapeUi, UiModel};
+
+/// Rebuilds the LFO settings from the snapshot's controls.
+fn lfo_params(snapshot: &ConsumerSnapshot) -> LfoParams {
+    let mut params = LfoParams::INITIAL;
+    for (slot, value) in snapshot.controls.iter().enumerate() {
+        if let Some(value) = value {
+            params.apply_control(slot as u8, *value);
+        }
+    }
+    params
+}
+
+/// Rebuilds the envelope settings from the snapshot's controls.
+fn envelope_params(snapshot: &ConsumerSnapshot, mode: LaneMode) -> EnvelopeParams {
+    let mut params = EnvelopeParams {
+        mode: EnvelopeMode::from_index(mode.index()),
+        trigger: crate::core::Trigger::from_index(snapshot.modes[SECONDARY]),
+        ..EnvelopeParams::INITIAL
+    };
+    for (slot, value) in snapshot.controls.iter().enumerate() {
+        if let Some(value) = value {
+            params.apply_control(slot as u8, *value);
+        }
+    }
+    params
+}
+
+/// The compact state the lane bar draws for this consumer.
+pub fn mini_state(snapshot: &ConsumerSnapshot) -> MiniState {
+    match snapshot.kind {
+        Kind::Noop => MiniState::Empty,
+        Kind::Quantizer => MiniState::Text("SCL"),
+        Kind::Octave => MiniState::Text("OCT"),
+        Kind::Glider => MiniState::Text("GLD"),
+        Kind::ModLane { .. } => match LaneMode::from_index(snapshot.modes[MAIN]) {
+            LaneMode::Lfo => MiniState::Lfo {
+                shape: lfo_params(snapshot).shape,
+            },
+            LaneMode::Turing => match snapshot.turing {
+                Some(state) => MiniState::Turing {
+                    register: state.register,
+                    length: state.length,
+                },
+                None => MiniState::Text("TUR"),
+            },
+            LaneMode::Passthrough => MiniState::Text("THRU"),
+            mode => {
+                let params = envelope_params(snapshot, mode);
+                MiniState::Envelope {
+                    mode: params.mode,
+                    attack: params.attack.duration,
+                    decay: params.decay.duration,
+                    sustain: params.sustain,
+                    release: params.release.duration,
+                }
+            }
+        },
+    }
+}
 
 pub fn model(snapshot: &ConsumerSnapshot) -> Option<UiModel> {
     match snapshot.kind {
@@ -42,15 +101,7 @@ pub fn model(snapshot: &ConsumerSnapshot) -> Option<UiModel> {
                 trigger: crate::core::Trigger::from_index(snapshot.modes[SECONDARY]),
                 shape: match mode {
                     LaneMode::Passthrough => ShapeUi::Passthrough,
-                    LaneMode::Lfo => {
-                        let mut params = LfoParams::INITIAL;
-                        for (slot, value) in snapshot.controls.iter().enumerate() {
-                            if let Some(value) = value {
-                                params.apply_control(slot as u8, *value);
-                            }
-                        }
-                        ShapeUi::Lfo(params)
-                    }
+                    LaneMode::Lfo => ShapeUi::Lfo(lfo_params(snapshot)),
                     LaneMode::Turing => ShapeUi::Turing(crate::ui::TuringParams {
                         register: snapshot.turing.map_or(0, |state| state.register),
                         length: snapshot.turing.map_or(8, |state| state.length),
@@ -58,19 +109,7 @@ pub fn model(snapshot: &ConsumerSnapshot) -> Option<UiModel> {
                         span: snapshot.turing.map_or(127, |state| state.span),
                         lock: snapshot.turing.map_or(127, |state| state.lock),
                     }),
-                    _ => {
-                        let mut params = EnvelopeParams {
-                            mode: EnvelopeMode::from_index(mode.index()),
-                            trigger: crate::core::Trigger::from_index(snapshot.modes[SECONDARY]),
-                            ..EnvelopeParams::INITIAL
-                        };
-                        for (slot, value) in snapshot.controls.iter().enumerate() {
-                            if let Some(value) = value {
-                                params.apply_control(slot as u8, *value);
-                            }
-                        }
-                        ShapeUi::Envelope(params)
-                    }
+                    _ => ShapeUi::Envelope(envelope_params(snapshot, mode)),
                 },
             }))
         }

@@ -87,6 +87,18 @@ pub const PATCH: [Kind; SLOT_COUNT as usize] = [
     Kind::Noop,
 ];
 
+/// Display label for each slot, chosen by the patch.
+pub const LABELS: [&str; SLOT_COUNT as usize] = [
+    // 0-3 Sequencing
+    "Scale", "", "", "",
+    // 4-5 Voicing
+    "Octave", "Glide", "", "",
+    // 8-11 Modulation
+    "X", "Y", "Filter", "Amp",
+    // 12-15 reserved
+    "", "", "", "",
+];
+
 /// Note order and CC ownership derived from a patch.
 pub struct Routes {
     /// Slot indices that receive notes, in processing order.
