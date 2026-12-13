@@ -11,6 +11,7 @@ fn snapshot(controls: [Option<f32>; 8]) -> crate::core::ConsumerSnapshot {
         modes: [0, 0],
         mode_counts: [3, 0],
         text: None,
+        turing: None,
     }
 }
 
@@ -685,4 +686,41 @@ fn snapshot_maps_quantizer_text_to_its_model() {
     assert_eq!(quantizer.root, "C");
     assert_eq!(quantizer.bank, "Harmonic Minor");
     assert_eq!(quantizer.scale.as_str(), "Phrygian Dominant");
+}
+
+#[test]
+fn snapshot_maps_turing_shape_and_playhead() {
+    let mut snap = snapshot([None; 8]);
+    snap.kind = crate::core::Kind::ModLane { lane: 0 };
+    snap.modes = [crate::core::LaneMode::Turing.index(), 0];
+    snap.mode_counts = [crate::core::LaneMode::COUNT, 0];
+    snap.turing = Some(crate::core::TuringState {
+        register: 0b1010_1010,
+        step: 2,
+        length: 8,
+    });
+    snap.controls[0] = Some(1.0);
+
+    let model = crate::ui::snapshot::model_for_tests(&snap).expect("Turing model");
+    let crate::ui::UiModel::ModTrigger(trigger) = model else {
+        panic!("expected a modulation lane model");
+    };
+    assert_eq!(trigger.name, "Turing");
+    let crate::ui::ShapeUi::Turing(params) = trigger.shape else {
+        panic!("expected a Turing shape");
+    };
+    assert_eq!(params.register, 0b1010_1010);
+    assert_eq!(params.length, 8);
+
+    let head = crate::ui::snapshot::playhead(
+        &model,
+        crate::core::Activity::Turing {
+            step: 2,
+            length: 8,
+            level: 0.5,
+        },
+    )
+    .expect("Turing has a playhead");
+    assert!((head.x - 0.25).abs() < f32::EPSILON);
+    assert!((head.y - 0.5).abs() < f32::EPSILON);
 }

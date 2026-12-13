@@ -8,12 +8,14 @@ mod envelope_plot;
 mod section;
 mod selection;
 mod snapshot;
+mod turing_plot;
 
 pub use buttons::{ButtonDebouncer, take_next_release};
 pub use controller::{Controller, UiEvent};
 pub use display::draw_snapshot;
 pub use encoder::EncoderDecoder;
 pub(crate) use envelope_plot::{envelope_plot_level, lfo_plot_level};
+pub(crate) use turing_plot::turing_plot_level;
 pub use section::Section;
 pub use selection::Selection;
 
@@ -49,7 +51,18 @@ pub struct ModTriggerUi {
 pub enum ShapeUi {
     Envelope(crate::core::EnvelopeParams),
     Lfo(crate::core::LfoParams),
+    Turing(TuringParams),
     Passthrough,
+}
+
+/// The Turing buffer and window the display plots.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct TuringParams {
+    pub register: u32,
+    pub step: u8,
+    pub length: u8,
+    pub span: u8,
+    pub bottom: u8,
 }
 
 /// The consumer model the display renders.

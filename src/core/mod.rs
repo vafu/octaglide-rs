@@ -19,7 +19,7 @@ pub use self::clock::Clock;
 pub use self::consumers::Mutator;
 pub use self::consumers::envelope::params::{EnvelopeMode, EnvelopeParams, EnvelopeStageParams};
 pub use self::consumers::lfo::LfoParams;
-pub use self::consumers::{CONTROL_SLOTS, LaneMode, SlotConsumer};
+pub use self::consumers::{CONTROL_SLOTS, LaneMode, SlotConsumer, TuringState};
 pub use self::modulator::{
     Activity, Controllable, ModeAxis, Modulation, Observable, Switchable, Timed, Trigger,
 };
@@ -161,6 +161,8 @@ pub struct ConsumerSnapshot {
     pub mode_counts: [u8; 2],
     /// Resolved display names, for consumers that need them.
     pub text: Option<QuantizerText>,
+    /// Live Turing buffer, when this consumer is a Turing lane.
+    pub turing: Option<TuringState>,
 }
 
 /// Live status of one consumer plus its voice's lane summary.

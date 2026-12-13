@@ -20,6 +20,7 @@ use super::Mutator;
 use super::envelope::{Envelope, EnvelopeMode};
 use super::lfo::Lfo;
 use super::passthrough::Passthrough;
+use super::turing::{Turing, TuringState};
 
 /// Shape selected by the lane's Main axis.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -29,10 +30,11 @@ pub enum LaneMode {
     Adsr,
     Lfo,
     Passthrough,
+    Turing,
 }
 
 impl LaneMode {
-    pub const COUNT: u8 = 5;
+    pub const COUNT: u8 = 6;
 
     pub const fn index(self) -> u8 {
         match self {
@@ -41,6 +43,7 @@ impl LaneMode {
             Self::Adsr => 2,
             Self::Lfo => 3,
             Self::Passthrough => 4,
+            Self::Turing => 5,
         }
     }
 
@@ -50,6 +53,7 @@ impl LaneMode {
             2 => Self::Adsr,
             3 => Self::Lfo,
             4 => Self::Passthrough,
+            5 => Self::Turing,
             _ => Self::Ad,
         }
     }
@@ -66,6 +70,7 @@ enum Shape {
     Adsr(Envelope),
     Lfo(Lfo),
     Passthrough(Passthrough),
+    Turing(Turing),
 }
 
 impl Shape {
@@ -76,6 +81,7 @@ impl Shape {
             LaneMode::Adsr => Shape::Adsr(Envelope::with_mode(EnvelopeMode::Adsr)),
             LaneMode::Lfo => Shape::Lfo(Lfo::new()),
             LaneMode::Passthrough => Shape::Passthrough(Passthrough),
+            LaneMode::Turing => Shape::Turing(Turing::new()),
         }
     }
 
@@ -88,6 +94,7 @@ impl Shape {
             Shape::Ad(e) | Shape::Ar(e) | Shape::Adsr(e) => e,
             Shape::Lfo(l) => l,
             Shape::Passthrough(p) => p,
+            Shape::Turing(t) => t,
         }
     }
 
@@ -96,6 +103,7 @@ impl Shape {
             Shape::Ad(e) | Shape::Ar(e) | Shape::Adsr(e) => e.activity(),
             Shape::Lfo(l) => l.activity(),
             Shape::Passthrough(_) => Activity::Idle,
+            Shape::Turing(t) => t.activity(),
         }
     }
 
@@ -107,6 +115,7 @@ impl Shape {
             },
             Shape::Lfo(l) => Some(l.level()),
             Shape::Passthrough(_) => None,
+            Shape::Turing(t) => Some(t.level()),
         }
     }
 }
@@ -190,6 +199,14 @@ impl ModLaneConsumer {
             return None;
         }
         self.shape.level()
+    }
+
+    /// Live Turing buffer, when this lane's shape is a Turing machine.
+    pub(crate) fn turing_state(&self) -> Option<TuringState> {
+        match &self.shape {
+            Shape::Turing(turing) => Some(turing.state()),
+            _ => None,
+        }
     }
 
     /// The CCs a lane with this index claims (always exactly one).
@@ -336,6 +353,7 @@ impl Controllable for ModLaneConsumer {
             Shape::Ad(e) | Shape::Ar(e) | Shape::Adsr(e) => e.control_slot_value(slot),
             Shape::Lfo(l) => l.control_slot_value(slot),
             Shape::Passthrough(p) => p.control_slot_value(slot),
+            Shape::Turing(t) => t.control_slot_value(slot),
         }
     }
 

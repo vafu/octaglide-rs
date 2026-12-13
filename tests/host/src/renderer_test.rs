@@ -181,3 +181,30 @@ fn quantizer_snapshot_draws_its_readout() {
     draw_snapshot(&mut display, &snapshot).expect("quantizer readout draws");
     assert!(display.lit_pixels() > 0);
 }
+
+#[test]
+fn turing_snapshot_draws_a_staircase() {
+    let snapshot = DisplaySnapshot {
+        track: 0,
+        voice: 0,
+        section: crate::ui::Section::Modulation,
+        lane: 0,
+        usb_connected: true,
+        model: Some(UiModel::ModTrigger(ModTriggerUi {
+            name: "Turing",
+            trigger: crate::core::Trigger::FREE_LOOP,
+            shape: ShapeUi::Turing(crate::ui::TuringParams {
+                register: 0b1010_1010,
+                step: 2,
+                length: 8,
+                span: 127,
+                bottom: 0,
+            }),
+        })),
+        playhead: Some(Playhead { x: 0.25, y: 0.5 }),
+        lanes: [None; crate::core::LANE_COUNT],
+    };
+    let mut display = TestDisplay::new();
+    draw_snapshot(&mut display, &snapshot).expect("Turing plot draws");
+    assert!(display.lit_pixels() > 0);
+}

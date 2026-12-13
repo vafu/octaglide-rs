@@ -136,6 +136,8 @@ pub enum Activity {
         progress: f32,
         level: f32,
     },
+    /// A Turing machine's playhead position and current (smoothed) level.
+    Turing { step: u8, length: u8, level: f32 },
 }
 
 /// A consumer that can report its live playback state.

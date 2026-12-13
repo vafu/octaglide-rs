@@ -17,12 +17,16 @@ mod noop;
 mod octave;
 mod passthrough;
 mod quantizer;
+mod rate;
+mod turing;
+mod window;
 
 pub use self::glide::Glider;
 pub use self::lane::{LaneMode, ModLaneConsumer};
 pub use self::noop::Noop;
 pub use self::octave::Octave;
 pub use self::quantizer::Quantizer;
+pub use self::turing::TuringState;
 
 /// One address per physical control: four sliders times two banks.
 pub const CONTROL_SLOTS: usize = 8;

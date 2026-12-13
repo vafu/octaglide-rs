@@ -9,7 +9,9 @@ use embedded_graphics::{
 };
 
 use super::status::draw_usb_status;
-use crate::ui::{DisplaySnapshot, ShapeUi, UiModel, envelope_plot_level, lfo_plot_level};
+use crate::ui::{
+    DisplaySnapshot, ShapeUi, UiModel, envelope_plot_level, lfo_plot_level, turing_plot_level,
+};
 
 /// Draws one complete frame for the given snapshot.
 pub fn draw_snapshot<D>(display: &mut D, snapshot: &DisplaySnapshot) -> Result<(), D::Error>
@@ -76,6 +78,7 @@ where
             crate::core::EnvelopeMode::Adsr => "ADSR",
         },
         ShapeUi::Lfo(_) => "LFO",
+        ShapeUi::Turing(_) => "TURING",
         ShapeUi::Passthrough => "THRU",
     };
     draw_heading(display, snapshot, text_style)?;
@@ -118,6 +121,7 @@ where
     let level = |x: u32| match &current.shape {
         ShapeUi::Envelope(envelope) => envelope_plot_level(envelope, x),
         ShapeUi::Lfo(lfo) => lfo_plot_level(lfo, x),
+        ShapeUi::Turing(turing) => turing_plot_level(turing, x),
         // Passthrough has no shape; a flat midline marks the inert plot.
         ShapeUi::Passthrough => 0.5,
     };

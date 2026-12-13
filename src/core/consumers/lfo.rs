@@ -7,6 +7,8 @@
 
 use crate::core::{Activity, Controllable, Modulation, Observable};
 
+use super::rate::Rate;
+
 /// Parameters, addressed by physical control.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum LfoControl {
@@ -61,18 +63,15 @@ impl LfoParams {
         offset: 64,
     };
 
-    /// Base rate in Hz, exponential from 0.1 to 20 Hz across the slider.
-    fn base_hz(&self) -> f32 {
-        0.1 * libm::powf(200.0, self.speed as f32 / 127.0)
-    }
-
-    /// Rate multiplier, exponential from 1 to 32.
-    fn multiplier(&self) -> f32 {
-        libm::powf(32.0, self.speed_mult as f32 / 127.0)
+    fn rate(&self) -> Rate {
+        Rate {
+            speed: self.speed,
+            speed_mult: self.speed_mult,
+        }
     }
 
     pub fn rate_hz(&self) -> f32 {
-        self.base_hz() * self.multiplier()
+        self.rate().hz()
     }
 
     /// Continuous position across the shape table: 0..=(SHAPE_COUNT-1).

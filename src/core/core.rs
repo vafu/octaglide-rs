@@ -10,6 +10,7 @@ use super::{
     VoiceId,
 };
 
+/// Core owns the scale catalog and the voice consumers.
 impl Core {
     pub fn new(output: OutputSender) -> Self {
         let mut voices = Vec::new();

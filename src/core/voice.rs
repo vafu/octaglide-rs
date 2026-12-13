@@ -140,6 +140,14 @@ impl SlotConsumer {
                 self.mode_count(super::ModeAxis::Secondary),
             ],
             text: self.text(),
+            turing: self.turing_state(),
+        }
+    }
+
+    pub(super) fn turing_state(&self) -> Option<super::TuringState> {
+        match self {
+            Self::ModLane(lane) => lane.turing_state(),
+            _ => None,
         }
     }
 

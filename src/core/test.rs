@@ -361,7 +361,7 @@ fn lfo_mode_free_runs_bipolar_around_mid() {
     // note, so switch to a free-running trigger to start it.
     lane.set_mode(super::ModeAxis::Main, 3);
     lane.set_mode(super::ModeAxis::Secondary, Trigger::FREE_LOOP.index());
-    assert_eq!(lane.mode_count(super::ModeAxis::Main), 5);
+    assert_eq!(lane.mode_count(super::ModeAxis::Main), 6);
     assert_eq!(lane.mode_index(super::ModeAxis::Main), 3);
 
     // Full depth, mid offset: output must cross the middle in both directions.
@@ -991,4 +991,56 @@ fn glider_release_clears_the_detune_bend() {
     let mut out = super::OutputEvents::new();
     glider.mutate(&mut release(VoiceId(0), 60, None), &mut out);
     assert_eq!(bend_of(&out), Some(0.0), "release restores the bend");
+}
+
+#[test]
+fn lane_cc_drives_turing_lock() {
+    let mut lane = ModLaneConsumer::lfo(VoiceId(0), 0);
+    lane.set_mode(super::ModeAxis::Main, super::LaneMode::Turing.index());
+
+    let mut input = control(VoiceId(0), lane.input_cc, 0.25);
+    let mut out = super::OutputEvents::new();
+    lane.mutate(&mut input, &mut out);
+
+    let lock = lane.control_slot_value(2).expect("Turing lock");
+    assert!((lock - 0.25).abs() < 0.02, "Turing lock got {lock}");
+}
+
+#[test]
+fn turing_state_is_exposed_in_the_snapshot() {
+    let (output, _receiver) = voice_outputs();
+    let mut core = super::Core::new(output);
+    block_on(core.process(Input::ModeSet {
+        voice: VoiceId(0),
+        slot: super::Slot(8),
+        axis: super::ModeAxis::Main,
+        index: super::LaneMode::Turing.index(),
+    }));
+
+    let status = core.status(VoiceId(0), super::Slot(8));
+    let snapshot = status.consumer.expect("MOD1 snapshot");
+    assert_eq!(snapshot.mode_counts[0], super::LaneMode::COUNT);
+    let turing = snapshot.turing.expect("Turing buffer is exposed");
+    assert!(turing.length >= 1);
+}
+
+#[test]
+fn turing_lane_emits_stepped_control() {
+    let mut lane = ModLaneConsumer::lfo(VoiceId(0), 0);
+    lane.set_mode(super::ModeAxis::Main, super::LaneMode::Turing.index());
+    lane.set_control(3, 1.0); // fastest clock
+    lane.set_control(7, 1.0);
+
+    let mut seen = 0u32;
+    for _ in 0..40 {
+        if let Some(events) = lane.advance(10) {
+            for message in events {
+                if let VoiceOutput::Control { value, .. } = message {
+                    assert!((0.0..=1.0).contains(&value));
+                    seen += 1;
+                }
+            }
+        }
+    }
+    assert!(seen > 0, "the Turing lane emitted stepped control");
 }

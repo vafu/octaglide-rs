@@ -1,0 +1,278 @@
+//! Turing Machine: a clocked shift register that can be locked into a loop.
+//!
+//! Every clock shifts the register one bit. The feedback bit comes from the
+//! selected loop length, and is inverted with a probability set by the lock
+//! control (the Music Thing "change" knob):
+//!
+//! * lock max  → no inversion, the loop repeats forever
+//! * lock mid  → about half the bits invert, the loop never repeats
+//! * lock min  → every bit inverts, the loop becomes a Mobius loop
+//!
+//! The output is the low 8 bits of the register, like the original's 8-bit
+//! DAC, mapped through a bottom/span window and smoothed between steps.
+
+use crate::core::{Activity, Controllable, Modulation, Observable};
+
+use super::rate::Rate;
+use super::window::LevelWindow;
+
+pub const MAX_LENGTH: u8 = 32;
+const RNG_SEED: u32 = 0x9E37_79B9;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TuringControl {
+    Span,
+    Length,
+    Lock,
+    Speed,
+    Bottom,
+    Smoothing,
+    SpeedMult,
+}
+
+impl TuringControl {
+    const MAP: [Option<TuringControl>; crate::core::CONTROL_SLOTS] = [
+        Some(TuringControl::Span),      // 0 (rightmost)
+        Some(TuringControl::Length),    // 1
+        Some(TuringControl::Lock),      // 2
+        Some(TuringControl::Speed),     // 3 (leftmost)
+        Some(TuringControl::Bottom),    // 4
+        None,                           // 5 (reserved)
+        Some(TuringControl::Smoothing), // 6
+        Some(TuringControl::SpeedMult), // 7
+    ];
+
+    fn for_slot(slot: u8) -> Option<Self> {
+        Self::MAP.get(slot as usize).copied().flatten()
+    }
+}
+
+/// Live state for the display: the current buffer and playhead position.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct TuringState {
+    pub register: u32,
+    pub step: u8,
+    pub length: u8,
+}
+
+#[derive(Debug)]
+pub struct Turing {
+    rate: Rate,
+    lock: u8,
+    length_index: u8,
+    window: LevelWindow,
+    smoothing: u8,
+    register: u32,
+    step: u8,
+    elapsed_ms: f32,
+    current: f32,
+    target: f32,
+    rng: u32,
+    looping: bool,
+    steps_done: u32,
+    finished: bool,
+}
+
+impl Turing {
+    pub fn new() -> Self {
+        let mut turing = Self {
+            rate: Rate::INITIAL,
+            lock: 127,
+            length_index: 7,
+            window: LevelWindow::INITIAL,
+            smoothing: 0,
+            register: RNG_SEED & 0xFF,
+            step: 0,
+            elapsed_ms: 0.0,
+            current: 0.0,
+            target: 0.0,
+            rng: RNG_SEED,
+            looping: false,
+            steps_done: 0,
+            finished: false,
+        };
+        turing.target = turing.level_for(turing.register);
+        turing.current = turing.target;
+        turing
+    }
+
+    pub fn length(&self) -> u8 {
+        self.length_index + 1
+    }
+
+    pub fn state(&self) -> TuringState {
+        TuringState {
+            register: self.register,
+            step: self.step,
+            length: self.length(),
+        }
+    }
+
+    pub fn level(&self) -> f32 {
+        self.current
+    }
+
+    fn level_for(&self, register: u32) -> f32 {
+        self.window.apply((register & 0xFF) as f32 / 255.0)
+    }
+
+    fn mask(&self) -> u32 {
+        let length = self.length();
+        if length >= 32 {
+            u32::MAX
+        } else {
+            (1u32 << length) - 1
+        }
+    }
+
+    /// Probability that the feedback bit is inverted.
+    ///
+    /// Matching the module's panel: max lock = 0, noon ~0.5, min = 1.
+    fn flip_probability(&self) -> f32 {
+        let lock = self.lock as f32 / 127.0;
+        let open = 1.0 - lock;
+        open * open
+    }
+
+    fn next_random(&mut self) -> f32 {
+        let mut state = self.rng;
+        state ^= state << 13;
+        state ^= state >> 17;
+        state ^= state << 5;
+        self.rng = state;
+        (state & 0xFFFF) as f32 / 65535.0
+    }
+
+    fn shift(&mut self) {
+        let length = self.length();
+        let last = (self.register >> (length - 1)) & 1;
+        let invert = self.next_random() < self.flip_probability();
+        let bit = if invert { 1 - last } else { last };
+        self.register = ((self.register << 1) | bit) & self.mask();
+        self.step = (self.step + 1) % length;
+        self.target = self.level_for(self.register);
+        self.steps_done += 1;
+        if !self.looping && self.steps_done >= length as u32 {
+            self.finished = true;
+        }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn set_register(&mut self, register: u32) {
+        self.register = register & self.mask();
+        self.target = self.level_for(self.register);
+    }
+}
+
+impl Default for Turing {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl Controllable for Turing {
+    fn control_slot_value(&self, control: u8) -> Option<f32> {
+        Some(match TuringControl::for_slot(control)? {
+            TuringControl::Span => self.window.span as f32 / 127.0,
+            TuringControl::Length => self.length_index as f32 / (MAX_LENGTH - 1) as f32,
+            TuringControl::Lock => self.lock as f32 / 127.0,
+            TuringControl::Speed => self.rate.speed as f32 / 127.0,
+            TuringControl::Bottom => self.window.bottom as f32 / 127.0,
+            TuringControl::Smoothing => self.smoothing as f32 / 127.0,
+            TuringControl::SpeedMult => self.rate.speed_mult as f32 / 127.0,
+        })
+    }
+
+    fn set_control(&mut self, control: u8, value: f32) {
+        let Some(control) = TuringControl::for_slot(control) else {
+            return;
+        };
+        let value = value.clamp(0.0, 1.0);
+        match control {
+            TuringControl::Span => {
+                self.window.span = to_u8(value);
+                self.target = self.level_for(self.register);
+            }
+            TuringControl::Length => {
+                self.length_index = libm::roundf(value * (MAX_LENGTH - 1) as f32) as u8;
+                self.register &= self.mask();
+                self.step %= self.length();
+                self.target = self.level_for(self.register);
+            }
+            TuringControl::Lock => self.lock = to_u8(value),
+            TuringControl::Speed => self.rate.speed = to_u8(value),
+            TuringControl::Bottom => {
+                self.window.bottom = to_u8(value);
+                self.target = self.level_for(self.register);
+            }
+            TuringControl::Smoothing => self.smoothing = to_u8(value),
+            TuringControl::SpeedMult => self.rate.speed_mult = to_u8(value),
+        }
+    }
+}
+
+impl Modulation for Turing {
+    fn start(&mut self) {
+        self.steps_done = 0;
+        self.finished = false;
+        self.step = 0;
+        // Fire the first step on the next tick.
+        self.elapsed_ms = self.rate.period_ms();
+        self.target = self.level_for(self.register);
+        self.current = self.target;
+    }
+
+    fn gate(&mut self, _open: bool) {}
+
+    fn set_looping(&mut self, looping: bool) {
+        self.looping = looping;
+    }
+
+    fn advance(&mut self, delta_ms: u32) -> Option<f32> {
+        if self.finished {
+            return None;
+        }
+        let period = self.rate.period_ms().max(1.0);
+        self.elapsed_ms += delta_ms as f32;
+        let mut fired = 0;
+        while self.elapsed_ms >= period && fired < MAX_LENGTH {
+            self.elapsed_ms -= period;
+            self.shift();
+            fired += 1;
+            if self.finished {
+                break;
+            }
+        }
+
+        let slew_ms = self.smoothing as f32 / 127.0 * period;
+        if slew_ms <= 0.0 {
+            self.current = self.target;
+        } else {
+            let max_move = delta_ms as f32 / slew_ms;
+            let move_by = (self.target - self.current).clamp(-max_move, max_move);
+            self.current += move_by;
+        }
+        Some(self.current)
+    }
+
+    fn apply_input(&mut self, value: f32) {
+        self.lock = to_u8(value.clamp(0.0, 1.0));
+    }
+}
+
+impl Observable for Turing {
+    fn activity(&self) -> Activity {
+        Activity::Turing {
+            step: self.step,
+            length: self.length(),
+            level: self.current,
+        }
+    }
+}
+
+fn to_u8(value: f32) -> u8 {
+    libm::roundf(value.clamp(0.0, 1.0) * 127.0) as u8
+}
+
+#[cfg(test)]
+mod test;

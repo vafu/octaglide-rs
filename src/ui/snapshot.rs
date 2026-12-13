@@ -43,6 +43,7 @@ pub fn model(snapshot: &ConsumerSnapshot) -> Option<UiModel> {
                 name: match mode {
                     LaneMode::Passthrough => "Passthrough",
                     LaneMode::Lfo => "LFO",
+                    LaneMode::Turing => "Turing",
                     _ => "Envelope",
                 },
                 trigger: crate::core::Trigger::from_index(snapshot.modes[SECONDARY]),
@@ -55,6 +56,13 @@ pub fn model(snapshot: &ConsumerSnapshot) -> Option<UiModel> {
                         speed_mult: u8_value(snapshot.controls[7]),
                         phase: u8_value(snapshot.controls[6]),
                         offset: u8_value(snapshot.controls[4]),
+                    }),
+                    LaneMode::Turing => ShapeUi::Turing(crate::ui::TuringParams {
+                        register: snapshot.turing.map_or(0, |state| state.register),
+                        step: snapshot.turing.map_or(0, |state| state.step),
+                        length: snapshot.turing.map_or(8, |state| state.length),
+                        span: u8_value(snapshot.controls[0]),
+                        bottom: u8_value(snapshot.controls[4]),
                     }),
                     _ => ShapeUi::Envelope(EnvelopeParams {
                         attack: stage(snapshot.controls[3], snapshot.controls[7]),
@@ -95,6 +103,10 @@ pub fn playhead(model: &UiModel, activity: Activity) -> Option<Playhead> {
             },
         ) => Some(Playhead {
             x: envelope_playhead_x(params, stage, progress) / 127.0,
+            y: level.clamp(0.0, 1.0),
+        }),
+        (ShapeUi::Turing(_), Activity::Turing { step, length, level }) => Some(Playhead {
+            x: step as f32 / length.max(1) as f32,
             y: level.clamp(0.0, 1.0),
         }),
         _ => None,
