@@ -65,7 +65,7 @@ impl Persist {
     /// Encodes the current state and saves it after the debounce window.
     pub fn poll(&mut self, core: &Core, now_ms: u32) {
         let mut payload = [0u8; STATE_BYTES];
-        let Some(len) = core.save_state(&mut payload) else {
+        let Some(_len) = core.save_state(&mut payload) else {
             return;
         };
         if payload == self.last {
