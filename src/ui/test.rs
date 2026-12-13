@@ -738,6 +738,8 @@ fn turing_plot_puts_the_newest_sample_on_the_left() {
     let shape = crate::ui::ShapeUi::Turing(crate::ui::TuringParams {
         history,
         history_len: 2,
+        bottom: 0,
+        span: 127,
     });
 
     assert!((shape.level_at(0) - 1.0).abs() < 1e-6);
@@ -764,14 +766,26 @@ fn quantizer_sliders_apply_without_pickup() {
     let snap = quantizer_snapshot();
 
     // Slider 2 (index 2) -> scale address 2, even though the stored value is 0.
-    let scale = ui.handle(UiEvent::Slider { index: 2, value: u16::MAX / 2 }, Some(snap));
+    let scale = ui.handle(
+        UiEvent::Slider {
+            index: 2,
+            value: u16::MAX / 2,
+        },
+        Some(snap),
+    );
     assert!(matches!(
         scale.first(),
         Some(crate::core::Input::ControlUpdate { control: 2, .. })
     ));
 
     // Slider 1 (index 3) -> root address 3.
-    let root = ui.handle(UiEvent::Slider { index: 3, value: u16::MAX / 2 }, Some(snap));
+    let root = ui.handle(
+        UiEvent::Slider {
+            index: 3,
+            value: u16::MAX / 2,
+        },
+        Some(snap),
+    );
     assert!(matches!(
         root.first(),
         Some(crate::core::Input::ControlUpdate { control: 3, .. })

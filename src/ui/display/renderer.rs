@@ -96,6 +96,17 @@ where
 
     let level = |x: u32| current.shape.level_at(x);
 
+    // The Turing window: dashed lines at the bottom and top of the CV range.
+    if let ShapeUi::Turing(params) = &current.shape {
+        let dotted = PrimitiveStyle::with_stroke(BinaryColor::On, 1);
+        let bottom = params.bottom as u16;
+        let top = (bottom + params.span as u16).min(127);
+        draw_dotted_h(display, to_y(bottom as f32 / 127.0), dotted)?;
+        if top != bottom {
+            draw_dotted_h(display, to_y(top as f32 / 127.0), dotted)?;
+        }
+    }
+
     let mut prev_y = to_y(level(0));
     for x in 1u32..128 {
         let y = to_y(level(x));

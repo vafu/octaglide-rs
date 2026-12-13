@@ -72,6 +72,8 @@ impl ShapeUi {
 pub struct TuringParams {
     pub history: [u8; crate::core::HISTORY_LEN],
     pub history_len: u8,
+    pub bottom: u8,
+    pub span: u8,
 }
 
 /// The consumer model the display renders.

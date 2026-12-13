@@ -204,6 +204,8 @@ fn turing_snapshot_draws_a_staircase() {
                     history
                 },
                 history_len: 2,
+                bottom: 16,
+                span: 96,
             }),
         })),
         playhead: Some(Playhead { x: 0.25, y: 0.5 }),
