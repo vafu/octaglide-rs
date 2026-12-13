@@ -402,7 +402,8 @@ mod app {
         crate::teensy::hardware::read_sliders(cx, sender).await
     }
 
-    #[task(priority = 2)]
+    /// Rendering sits below the core: a frame push must never delay a tick.
+    #[task(priority = 1)]
     async fn oled_task(_cx: oled_task::Context, i2c: board::Lpi2c1, updates: UiReader) {
         crate::teensy::run_envelope_display(i2c, updates).await;
     }
