@@ -37,18 +37,16 @@ mod firmware {
         interrupt::disable();
         crate::teensy::diagnostics::panic(info);
         log::set_max_level(log::LevelFilter::Error);
+        #[cfg(feature = "debug-log")]
         unsafe {
             if let Some(poller) = crate::app::POLLER.as_mut() {
                 for _ in 0..5000 {
                     poller.poll();
                     cortex_m::asm::delay(10000);
                 }
-
-                teensy4_panic::sos()
-            } else {
-                loop {}
             }
         }
+        unsafe { teensy4_panic::sos() }
     }
 
     /// Records the fault before parking, so the next boot can report it.
@@ -61,6 +59,7 @@ mod firmware {
         interrupt::disable();
         crate::teensy::diagnostics::fault(frame);
         log::set_max_level(log::LevelFilter::Error);
+        #[cfg(feature = "debug-log")]
         unsafe {
             if let Some(poller) = crate::app::POLLER.as_mut() {
                 for _ in 0..5000 {

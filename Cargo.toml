@@ -20,6 +20,7 @@ teensy = [
     "dep:teensy4-bsp",
     "dep:teensy4-fcb",
 ]
+debug-log = []
 host = ["dep:tokio", "dep:embedded-graphics-simulator", "dep:critical-section", "dep:env_logger", "dep:midir"]
 
 [dependencies]

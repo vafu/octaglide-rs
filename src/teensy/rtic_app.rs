@@ -16,7 +16,9 @@ mod app {
     };
     use board::t41 as brd;
     use embedded_alloc::LlffHeap as Heap;
+#[cfg(feature = "debug-log")]
     use imxrt_log as logging;
+    #[cfg(feature = "debug-log")]
     use cortex_m::interrupt;
     use rtic_monotonics::systick::{Systick, *};
     use static_cell::StaticCell;
@@ -47,6 +49,7 @@ mod app {
 
     const HEAP_SIZE: usize = 1024;
     const MIDI_BAUD: u32 = 31250;
+    #[cfg(feature = "debug-log")]
     pub(crate) static mut POLLER: Option<logging::Poller> = None;
 
     #[shared]
@@ -130,11 +133,19 @@ mod app {
             ..
         } = brd(cx.device);
 
-        let poller = logging::log::usbd(usb, logging::Interrupts::Enabled).unwrap();
-        interrupt::free(|_| unsafe {
-            POLLER = Some(poller);
-        });
-        log::set_max_level(configured_log_level());
+        #[cfg(feature = "debug-log")]
+        {
+            let poller = logging::log::usbd(usb, logging::Interrupts::Enabled).unwrap();
+            interrupt::free(|_| unsafe {
+                POLLER = Some(poller);
+            });
+            log::set_max_level(configured_log_level());
+        }
+        #[cfg(not(feature = "debug-log"))]
+        {
+            let _ = usb;
+            log::set_max_level(log::LevelFilter::Off);
+        }
 
         let handles = STORAGE.init(RuntimeStorage::new()).split();
         let output_sender = handles.output_sender;
@@ -270,6 +281,7 @@ mod app {
         crate::runtime::run_midi_dispatch(cx.local.tx_bus, r, controller).await
     }
 
+    #[cfg(feature = "debug-log")]
     fn configured_log_level() -> log::LevelFilter {
         match env!("OCTAGLIDE_LOG") {
             "off" => log::LevelFilter::Off,
@@ -324,11 +336,12 @@ mod app {
         usbhost::usb_isr();
     }
 
-    /// Logging poller. Deliberately lowest priority: it takes a global critical
-    /// section, and diagnostics must never delay the I/O it is observing.
+    /// Logging poller. The body is debug-only; without logging the USB
+    /// device is never initialized, so this interrupt never fires.
     #[task(binds = USB_OTG1, priority = 1)]
     #[allow(static_mut_refs)]
     fn otg_interrupt(_cx: otg_interrupt::Context) {
+        #[cfg(feature = "debug-log")]
         unsafe {
             interrupt::free(|_| {
                 if let Some(p) = POLLER.as_mut() {
