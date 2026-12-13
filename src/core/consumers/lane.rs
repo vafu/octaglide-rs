@@ -63,9 +63,9 @@ impl LaneMode {
 ///
 /// A lane is advanced every tick (200 Hz). Sending every tick saturates the
 /// wire: sixteen lanes times two 14-bit messages is far more than a MIDI
-/// cable carries, and the blocked output queue stalls the whole core. 50 Hz
-/// is smooth for modulation and keeps a full patch inside the bus.
-const MIN_EMIT_MS: u32 = 20;
+/// cable carries, and the blocked output queue stalls the whole core. 100 Hz
+/// keeps a continuous LFO smooth while a full patch still fits the bus.
+const MIN_EMIT_MS: u32 = 10;
 
 /// One step of the 14-bit wire resolution; smaller changes are not sent.
 const MIN_EMIT_STEP: f32 = 1.0 / 16384.0;

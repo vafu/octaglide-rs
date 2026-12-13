@@ -607,7 +607,7 @@ fn lane_note_gate_still_starts_retriggered_shapes() {
 #[test]
 fn midi_cc_translates_to_control_and_leaves_notes_alone() {
     use midi_msg::{Channel, ChannelVoiceMsg, ControlChange, MidiMsg};
-    let mut midi = crate::midi::MidiController::new();
+    let midi = crate::midi::MidiController::new();
 
     let cc = MidiMsg::ChannelVoice {
         channel: Channel::Ch1,
@@ -633,13 +633,9 @@ fn midi_cc_translates_to_control_and_leaves_notes_alone() {
             },
         },
     };
-    // CC 33 is the LSB of CC 1; it combines with the stored MSB.
+    // CC 33 is still a plain CC; Core has no owner and passes it through raw.
     let inputs = midi.translate(&lsb).unwrap();
-    let expected = (((64u16) << 7) | 10) as f32 / 16383.0;
-    assert!(matches!(
-        inputs.as_slice(),
-        [Input::Control { cc: 1, value, .. }] if (*value - expected).abs() < 1e-6
-    ));
+    assert!(matches!(inputs.as_slice(), [Input::Control { cc: 33, .. }]));
 
     let note = MidiMsg::ChannelVoice {
         channel: Channel::Ch1,
@@ -1057,51 +1053,9 @@ fn lane_output_is_rate_limited_and_change_gated() {
     lane.set_control(7, 0.0);
 
     // A full interval passes, so the first emission goes out.
-    assert!(lane.advance(20).is_some(), "first tick emits");
+    assert!(lane.advance(10).is_some(), "first tick emits");
     // Inside the interval nothing is sent, even though the shape advanced.
     assert!(lane.advance(5).is_none(), "rate limit holds the wire quiet");
-    assert!(lane.advance(5).is_none());
-    assert!(lane.advance(5).is_none());
     // Once the interval has elapsed again, the next tick may emit.
     assert!(lane.advance(5).is_some(), "the interval re-arms");
-}
-
-#[test]
-fn midi_reassembles_high_resolution_control() {
-    use midi_msg::{Channel, ChannelVoiceMsg, ControlChange, MidiMsg};
-    let mut midi = crate::midi::MidiController::new();
-
-    let cc = |control: u8, value: u8| MidiMsg::ChannelVoice {
-        channel: Channel::Ch1,
-        msg: ChannelVoiceMsg::ControlChange {
-            control: ControlChange::CC { control, value },
-        },
-    };
-
-    // A plain 7-bit knob still reaches full scale.
-    let inputs = midi.translate(&cc(1, 127)).unwrap();
-    assert!(matches!(
-        inputs.as_slice(),
-        [Input::Control { cc: 1, value, .. }] if (*value - 1.0).abs() < 1e-6
-    ));
-
-    // MSB then LSB pairs into one 14-bit value on the MSB's controller.
-    let inputs = midi.translate(&cc(1, 64)).unwrap();
-    assert!(matches!(inputs.as_slice(), [Input::Control { cc: 1, .. }]));
-    let inputs = midi.translate(&cc(33, 10)).unwrap();
-    let expected = (((64u16) << 7) | 10) as f32 / 16383.0;
-    assert!(matches!(
-        inputs.as_slice(),
-        [Input::Control { cc: 1, value, .. }] if (*value - expected).abs() < 1e-6
-    ));
-
-    // LSB before MSB still combines once the MSB arrives.
-    let inputs = midi.translate(&cc(34, 20)).unwrap();
-    assert!(matches!(inputs.as_slice(), [Input::Control { cc: 2, .. }]));
-    let inputs = midi.translate(&cc(2, 100)).unwrap();
-    let expected = (((100u16) << 7) | 20) as f32 / 16383.0;
-    assert!(matches!(
-        inputs.as_slice(),
-        [Input::Control { cc: 2, value, .. }] if (*value - expected).abs() < 1e-6
-    ));
 }

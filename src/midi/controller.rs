@@ -39,61 +39,22 @@ pub struct Encoded {
     pub lsb: Option<MidiMsg>,
 }
 
-/// No LSB received yet for this controller on this channel.
-const NO_LSB: u8 = 0xFF;
-
 #[derive(Debug)]
-pub struct MidiController {
-    /// Last 7-bit MSB per mapped channel for controllers 0..32.
-    msb: [[u8; 32]; 8],
-    /// Last 7-bit LSB per mapped channel, `NO_LSB` until one arrives.
-    lsb: [[u8; 32]; 8],
-}
+pub struct MidiController;
 
 impl MidiController {
     pub fn new() -> Self {
-        Self {
-            msb: [[0; 32]; 8],
-            lsb: [[NO_LSB; 32]; 8],
-        }
+        Self
     }
 
-    /// Reassembles a 14-bit controller value from its MSB/LSB pair.
-    ///
-    /// A controller that only ever sends the MSB keeps its full 7-bit range,
-    /// so a plain knob still reaches 1.0 rather than 127/128.
-    fn control_value(&mut self, channel: usize, control: u8, raw: u8) -> (u8, f32) {
-        if control < 32 {
-            self.msb[channel][control as usize] = raw;
-            let lsb = self.lsb[channel][control as usize];
-            let value = if lsb == NO_LSB {
-                raw as f32 / 127.0
-            } else {
-                (((raw as u16) << 7) | lsb as u16) as f32 / 16383.0
-            };
-            (control, value)
-        } else if control < 64 {
-            let base = control - 32;
-            self.lsb[channel][base as usize] = raw;
-            let msb = self.msb[channel][base as usize];
-            let value = (((msb as u16) << 7) | raw as u16) as f32 / 16383.0;
-            (base, value)
-        } else {
-            (control, raw as f32 / 127.0)
-        }
-    }
-
-    pub fn translate(&mut self, msg: &MidiMsg) -> Option<Vec<Input, 4>> {
+    pub fn translate(&self, msg: &MidiMsg) -> Option<Vec<Input, 4>> {
         let (channel, voice_msg) = match msg {
             MidiMsg::ChannelVoice { channel, msg }
             | MidiMsg::RunningChannelVoice { channel, msg } => (*channel, msg),
             _ => return None,
         };
-        // Unmapped channels (9-16) still parse, they just address no voice.
-        let Some(channel_slot) = channel_index(channel) else {
-            return Some(Vec::new());
-        };
-        let voice = VoiceId((channel_slot % OUTPUT_CHANNELS.len()) as u8);
+        let index = channel_index(channel)?;
+        let voice = VoiceId((index % OUTPUT_CHANNELS.len()) as u8);
         let mut out = Vec::new();
         {
             let input = match voice_msg {
@@ -107,10 +68,11 @@ impl MidiController {
                 }
                 ChannelVoiceMsg::ControlChange {
                     control: ControlChange::CC { control, value },
-                } => {
-                    let (cc, value) = self.control_value(channel_slot, *control, *value);
-                    Input::Control { voice, cc, value }
-                }
+                } => Input::Control {
+                    voice,
+                    cc: *control,
+                    value: *value as f32 / 127.0,
+                },
                 ChannelVoiceMsg::PitchBend { bend } => Input::PitchBend {
                     voice,
                     value: (*bend as f32 - 8192.0) / 8191.0,
