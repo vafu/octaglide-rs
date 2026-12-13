@@ -1,7 +1,7 @@
 //! Platform-independent OLED frame drawing.
 
 use embedded_graphics::{
-    mono_font::{MonoTextStyle, ascii::FONT_5X8},
+    mono_font::{MonoTextStyle, ascii::{FONT_4X6, FONT_5X8}},
     pixelcolor::BinaryColor,
     prelude::*,
     primitives::{Line, PrimitiveStyle, Rectangle},
@@ -42,6 +42,8 @@ where
             GlobalGlyph::None
         },
         context_glyph(snapshot),
+        snapshot.sync,
+        libm::roundf(snapshot.bpm) as u16,
     )?;
 
     draw_voice_bar(display, snapshot)?;
@@ -152,7 +154,11 @@ where
         }
         UiModel::Quantizer(quantizer) => draw_quantizer(display, quantizer, text_style)?,
         UiModel::ModTrigger(trigger) => {
-            draw_shape(display, snapshot, &trigger.shape, text_style)?;
+            draw_shape(display, snapshot, &trigger.shape)?;
+            if let Some(rate) = trigger.rate {
+                let small = MonoTextStyle::new(&FONT_4X6, BinaryColor::On);
+                Text::new(rate, Point::new(LEFT, BODY_TOP + 6), small).draw(display)?;
+            }
         }
     }
     Ok(())
@@ -222,7 +228,6 @@ fn draw_shape<D>(
     display: &mut D,
     snapshot: &DisplaySnapshot,
     shape: &ShapeUi,
-    _text_style: MonoTextStyle<'_, BinaryColor>,
 ) -> Result<(), D::Error>
 where
     D: DrawTarget<Color = BinaryColor>,

@@ -86,6 +86,11 @@ impl Controller {
             lanes: status.lanes,
             minis,
             pickup,
+            bpm: status.bpm,
+            sync: status
+                .consumer
+                .as_ref()
+                .is_some_and(|consumer| consumer.toggles[0]),
             model,
         };
         if self.last_published != Some(display) {
@@ -186,8 +191,23 @@ impl Controller {
                 } else {
                     let modifiers = core::mem::take(&mut self.pressed_with[slot]);
                     match modifiers {
-                        // Encoder + button is unassigned for now.
-                        0b01 => {}
+                        0b01 => {
+                            if let Some(consumer) = snapshot.as_ref() {
+                                let on = !consumer
+                                    .toggles
+                                    .get(slot)
+                                    .copied()
+                                    .unwrap_or(false);
+                                updates
+                                    .push(Input::Toggle {
+                                        voice: self.selected.voice,
+                                        slot: self.selected.slot(),
+                                        index,
+                                        on,
+                                    })
+                                    .ok();
+                            }
+                        }
                         0b10 => self.select_voice(VoiceId(index)),
                         0b11 => self.select_section(Section::from_index(index)),
                         _ => self.select_lane(index),

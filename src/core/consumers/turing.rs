@@ -12,7 +12,7 @@
 //! as the most significant one (matching the module's expansion pinout). It
 //! is mapped through a bottom/span window and smoothed between steps.
 
-use crate::core::{Controllable, Modulation, from_u8, to_u8};
+use crate::core::{ClockState, Controllable, Modulation, from_u8, to_u8};
 
 use super::rate::Rate;
 use super::window::LevelWindow;
@@ -95,6 +95,7 @@ pub struct Turing {
     looping: bool,
     steps_done: u32,
     finished: bool,
+    clock: ClockState,
 }
 
 impl Turing {
@@ -116,6 +117,7 @@ impl Turing {
             looping: false,
             steps_done: 0,
             finished: false,
+            clock: ClockState::DEFAULT,
         };
         turing.target = turing.level_for(turing.register);
         turing.current = turing.target;
@@ -318,7 +320,7 @@ impl Modulation for Turing {
         self.finished = false;
         self.step = 0;
         // Fire the first step on the next tick.
-        self.elapsed_ms = self.rate.period_ms();
+        self.elapsed_ms = self.rate.period_ms(self.clock);
         self.target = self.level_for(self.register);
         self.current = self.target;
         self.ramp_start = self.target;
@@ -335,7 +337,11 @@ impl Modulation for Turing {
         if self.finished {
             return None;
         }
-        let period = self.rate.period_ms().max(1.0);
+        // A stopped transport freezes a synced loop where it is.
+        if self.rate.sync && !self.clock.running {
+            return Some(self.current);
+        }
+        let period = self.rate.period_ms(self.clock).max(1.0);
         self.elapsed_ms += delta_ms as f32;
         let mut fired = 0;
         while self.elapsed_ms >= period && fired < MAX_LENGTH {
@@ -353,6 +359,22 @@ impl Modulation for Turing {
 
     fn apply_input(&mut self, value: f32) {
         self.lock = to_u8(value.clamp(0.0, 1.0));
+    }
+
+    fn set_clock(&mut self, clock: ClockState) {
+        self.clock = clock;
+    }
+
+    fn set_sync(&mut self, on: bool) {
+        self.rate.sync = on;
+    }
+
+    fn reset_clock(&mut self) {
+        self.step = 0;
+        self.elapsed_ms = 0.0;
+        self.ramp_start = self.target;
+        self.current = self.target;
+        self.lp_state = self.target;
     }
 }
 

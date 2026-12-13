@@ -40,6 +40,8 @@ fn signal_round_trips_a_snapshot() {
         lanes: [None; crate::core::LANE_COUNT],
         minis: [crate::ui::MiniState::Empty; 4],
         pickup: 0,
+        bpm: 120.0,
+        sync: false,
     };
     handles.ui_writer.write(snapshot);
     assert_eq!(handles.ui_reader.try_read(), Some(snapshot));

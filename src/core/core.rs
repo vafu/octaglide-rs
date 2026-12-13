@@ -5,6 +5,7 @@ use crate::output::{OutputMessage, OutputSender};
 use super::consumers::{Glider, ModLaneConsumer, Noop, Octave, Quantizer, SlotConsumer};
 use super::routing::{Kind, PATCH, ROUTES};
 use super::scales::ScaleLibrary;
+use super::tempo::{ClockSource, MidiClock};
 use super::{
     Core, HeldNotes, Input, MAX_VOICES, NoteKind, NoteTransition, OutputEvents, Slot, Voice,
     VoiceId,
@@ -35,6 +36,7 @@ impl Core {
             voices,
             output,
             scales,
+            clock: MidiClock::new(),
         }
     }
 
@@ -74,6 +76,28 @@ impl Core {
                 self.emit(outputs).await;
                 super::Routed::Handled
             }
+            Input::Clock { kind, at_ms } => {
+                let restart = matches!(kind, super::ClockKind::Start);
+                self.clock.on_event(kind, at_ms);
+                if restart {
+                    for voice in self.voices.iter_mut() {
+                        voice.reset_clock();
+                    }
+                }
+                super::Routed::Handled
+            }
+            Input::Toggle {
+                voice,
+                slot,
+                index,
+                on,
+            } => {
+                let Some(target) = self.voice_mut(voice) else {
+                    return super::Routed::Unhandled;
+                };
+                target.process_toggle(slot, index, on);
+                super::Routed::Handled
+            }
             Input::PitchBend { voice, .. } => {
                 let outputs = {
                     let Core { voices, .. } = self;
@@ -90,8 +114,10 @@ impl Core {
 
     /// Advances every timed consumer by one tick.
     pub async fn advance(&mut self, delta_ms: u32) {
+        let clock = self.clock.state();
         let mut out = OutputEvents::new();
         for voice in self.voices.iter_mut() {
+            voice.set_clock(clock);
             for msg in voice.advance(delta_ms) {
                 out.push(msg).ok();
             }
@@ -113,12 +139,14 @@ impl Core {
                 consumer: None,
                 activity: super::Activity::Idle,
                 lanes: [None; super::LANE_COUNT],
+                bpm: self.clock.bpm(),
             };
         };
         super::Status {
             consumer: target.snapshot(slot),
             activity: target.activity(slot),
             lanes: target.lane_levels(),
+            bpm: self.clock.bpm(),
         }
     }
 

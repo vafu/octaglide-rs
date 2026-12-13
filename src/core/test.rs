@@ -618,7 +618,7 @@ fn midi_cc_translates_to_control_and_leaves_notes_alone() {
             },
         },
     };
-    let inputs = midi.translate(&cc).unwrap();
+    let inputs = midi.translate(&cc, 0).unwrap();
     assert!(matches!(
         inputs.as_slice(),
         [Input::Control { voice: VoiceId(0), cc: 1, value }] if (*value - 64.0 / 127.0).abs() < 1e-6
@@ -634,7 +634,7 @@ fn midi_cc_translates_to_control_and_leaves_notes_alone() {
         },
     };
     // CC 33 is still a plain CC; Core has no owner and passes it through raw.
-    let inputs = midi.translate(&lsb).unwrap();
+    let inputs = midi.translate(&lsb, 0).unwrap();
     assert!(matches!(inputs.as_slice(), [Input::Control { cc: 33, .. }]));
 
     let note = MidiMsg::ChannelVoice {
@@ -644,7 +644,7 @@ fn midi_cc_translates_to_control_and_leaves_notes_alone() {
             velocity: 100,
         },
     };
-    let inputs = midi.translate(&note).unwrap();
+    let inputs = midi.translate(&note, 0).unwrap();
     assert!(matches!(
         inputs.as_slice(),
         [Input::Note(NoteTransition { note: 60, .. })]
@@ -1058,4 +1058,32 @@ fn lane_output_is_rate_limited_and_change_gated() {
     assert!(lane.advance(5).is_none(), "rate limit holds the wire quiet");
     // Once the interval has elapsed again, the next tick may emit.
     assert!(lane.advance(5).is_some(), "the interval re-arms");
+}
+
+#[test]
+fn midi_clock_sets_the_status_tempo() {
+    let (output, _receiver) = voice_outputs();
+    let mut core = super::Core::new(output);
+    for tick in 0..48u32 {
+        block_on(core.process(Input::Clock {
+            kind: super::ClockKind::Tick,
+            at_ms: tick * 21,
+        }));
+    }
+    let bpm = core.status(VoiceId(0), super::Slot(8)).bpm;
+    assert!((bpm - 119.05).abs() < 1.0, "bpm {bpm}");
+}
+
+#[test]
+fn toggle_reaches_the_consumer_snapshot() {
+    let (output, _receiver) = voice_outputs();
+    let mut core = super::Core::new(output);
+    block_on(core.process(Input::Toggle {
+        voice: VoiceId(0),
+        slot: super::Slot(8),
+        index: 0,
+        on: true,
+    }));
+    let snapshot = core.status(VoiceId(0), super::Slot(8)).consumer.unwrap();
+    assert!(snapshot.toggles[0], "sync toggle is reported");
 }

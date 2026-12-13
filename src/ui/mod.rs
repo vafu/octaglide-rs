@@ -46,6 +46,8 @@ pub struct ModTriggerUi {
     pub shape: ShapeUi,
     /// Trigger policy for the lane (independent of the shape).
     pub trigger: crate::core::Trigger,
+    /// Musical division when clock sync is on.
+    pub rate: Option<&'static str>,
 }
 
 /// The modulation shape the display plots.
@@ -175,4 +177,8 @@ pub struct DisplaySnapshot {
     pub minis: [MiniState; 4],
     /// Sliders waiting for pickup, one bit per slider.
     pub pickup: u8,
+    /// Current tempo estimate.
+    pub bpm: f32,
+    /// Whether the selected consumer has clock sync enabled.
+    pub sync: bool,
 }

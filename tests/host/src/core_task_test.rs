@@ -30,6 +30,7 @@ fn midi_note_reaches_core_output() {
             &MidiController::new(),
             &mut handles.output_sender,
             AppEvent::Midi(note),
+            0,
         )
         .await;
 
@@ -72,6 +73,7 @@ fn midi_cc_republishes_the_selected_consumer() {
             &midi,
             &mut handles.output_sender,
             AppEvent::Midi(cc),
+            0,
         )
         .await;
 
@@ -150,10 +152,10 @@ fn lfo_depth(snapshot: &crate::ui::DisplaySnapshot) -> Option<u8> {
     }
 }
 
-/// Regression: a MIDI message core does not translate (e.g. a clock) still
-/// republishes. The earlier early-return on the raw path skipped the publish.
+/// A MIDI clock is consumed by core, not echoed to the output, and the
+/// event still republishes status.
 #[test]
-fn untranslated_midi_still_republishes_status() {
+fn clock_is_consumed_and_republishes_status() {
     block_on(async {
         let storage: &'static mut RuntimeStorage = Box::leak(Box::new(RuntimeStorage::new()));
         let mut handles = storage.split();
@@ -164,7 +166,7 @@ fn untranslated_midi_still_republishes_status() {
         ui.publish(core.status(selected.voice, selected.slot()), [None; 4]);
         assert!(handles.ui_reader.try_read().is_some());
 
-        // System real-time clock is passed through raw and not translated.
+        // The timing clock updates core's tempo; nothing goes to the wire.
         handle_event(
             &mut core,
             &mut ui,
@@ -173,12 +175,11 @@ fn untranslated_midi_still_republishes_status() {
             AppEvent::Midi(MidiMsg::SystemRealTime {
                 msg: midi_msg::SystemRealTimeMsg::TimingClock,
             }),
+            0,
         )
         .await;
 
-        assert!(matches!(
-            handles.output_receiver.try_recv(),
-            Ok(crate::output::OutputMessage::Raw(_))
-        ));
+        assert!(handles.output_receiver.try_recv().is_err());
+        assert!(handles.ui_reader.try_read().is_some());
     });
 }

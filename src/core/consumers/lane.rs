@@ -12,8 +12,8 @@
 //! lane's output instead.
 
 use crate::core::{
-    Activity, Controllable, Input, ModeAxis, Modulation, Observable, OutputEvents, Switchable,
-    Timed, Trigger, VoiceId, VoiceOutput,
+    Activity, ClockState, Controllable, Input, ModeAxis, Modulation, Observable, OutputEvents,
+    Switchable, Timed, Trigger, VoiceId, VoiceOutput,
 };
 
 use super::Mutator;
@@ -150,6 +150,8 @@ pub struct ModLaneConsumer {
     last_emitted: Option<f32>,
     /// Milliseconds since the last emission, for rate limiting.
     since_emit_ms: u32,
+    /// Toggle 0: synchronise the rate to the transport.
+    sync: bool,
 }
 
 impl ModLaneConsumer {
@@ -192,6 +194,7 @@ impl ModLaneConsumer {
             last_input: None,
             last_emitted: None,
             since_emit_ms: MIN_EMIT_MS,
+            sync: false,
         };
         if !trigger.note_triggered() {
             consumer.begin();
@@ -216,6 +219,14 @@ impl ModLaneConsumer {
             return None;
         }
         self.shape.level()
+    }
+
+    pub(crate) fn set_clock(&mut self, clock: ClockState) {
+        self.shape_mut().set_clock(clock);
+    }
+
+    pub(crate) fn reset_clock(&mut self) {
+        self.shape_mut().reset_clock();
     }
 
     /// Live Turing buffer, when this lane's shape is a Turing machine.
@@ -371,6 +382,17 @@ impl Observable for ModLaneConsumer {
 }
 
 impl Controllable for ModLaneConsumer {
+    fn toggle(&self, index: u8) -> bool {
+        index == 0 && self.sync
+    }
+
+    fn set_toggle(&mut self, index: u8, on: bool) {
+        if index == 0 {
+            self.sync = on;
+            self.shape_mut().set_sync(on);
+        }
+    }
+
     fn control_slot_value(&self, slot: u8) -> Option<f32> {
         match &self.shape {
             Shape::Ad(e) | Shape::Ar(e) | Shape::Adsr(e) => e.control_slot_value(slot),

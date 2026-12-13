@@ -8,6 +8,7 @@ mod modulator;
 mod notes;
 mod routing;
 mod scales;
+mod tempo;
 mod voice;
 
 use heapless::Vec;
@@ -20,7 +21,7 @@ pub use self::consumers::Mutator;
 pub use self::consumers::envelope::params::{EnvelopeMode, EnvelopeParams, EnvelopeStageParams};
 pub use self::consumers::lfo::LfoParams;
 pub use self::consumers::{
-    CONTROL_SLOTS, LaneMode, LevelWindow, SlotConsumer, TuringState, dac_level,
+    CONTROL_SLOTS, LaneMode, LevelWindow, SlotConsumer, TuringState, dac_level, division_for,
 };
 pub use self::modulator::{
     Activity, Controllable, ModeAxis, Modulation, Observable, Switchable, Timed, Trigger,
@@ -32,6 +33,7 @@ pub use self::routing::{Kind, LABELS, Routes, lane_cc};
 #[cfg(test)]
 pub use self::routing::{PATCH, ROUTES};
 pub use self::scales::{FixedName, MAX_NAME};
+pub use self::tempo::{ClockKind, ClockState};
 
 #[cfg(target_os = "none")]
 pub(crate) use control::normalize_adc_10bit;
@@ -81,6 +83,7 @@ pub struct Core {
     voices: Vec<Voice, MAX_VOICES>,
     output: OutputSender,
     scales: scales::ScaleLibrary,
+    clock: tempo::MidiClock,
 }
 
 /// Whether Core acted on an input.
@@ -111,6 +114,18 @@ pub enum Input {
     PitchBend {
         voice: VoiceId,
         value: f32,
+    },
+    /// A MIDI clock tick or transport event, with its arrival time.
+    Clock {
+        kind: ClockKind,
+        at_ms: u32,
+    },
+    /// One of a consumer's four togglable controls.
+    Toggle {
+        voice: VoiceId,
+        slot: Slot,
+        index: u8,
+        on: bool,
     },
     /// Select one of a consumer's modes by index. The UI owns wrapping.
     ModeSet {
@@ -170,6 +185,8 @@ pub struct ConsumerSnapshot {
     pub modes: [u8; 2],
     /// Selectable count on [Main, Secondary]; zero means not switchable.
     pub mode_counts: [u8; 2],
+    /// The four togglable controls, false when a consumer does not use them.
+    pub toggles: [bool; 4],
     /// Resolved display names, for consumers that need them.
     pub text: Option<QuantizerText>,
     /// Live Turing buffer, when this consumer is a Turing lane.
@@ -190,6 +207,8 @@ pub struct Status {
     /// Current output level of each modulation lane on the queried voice.
     /// `None` means the lane is not producing a level.
     pub lanes: [Option<f32>; LANE_COUNT],
+    /// Current tempo estimate, 120 BPM until a MIDI clock arrives.
+    pub bpm: f32,
 }
 
 #[cfg(test)]

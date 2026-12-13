@@ -1,7 +1,7 @@
 use heapless::Vec;
-use midi_msg::{Channel, ChannelVoiceMsg, ControlChange, MidiMsg};
+use midi_msg::{Channel, ChannelVoiceMsg, ControlChange, MidiMsg, SystemRealTimeMsg};
 
-use crate::core::{Input, NoteTransition, VoiceId, lane_cc};
+use crate::core::{ClockKind, Input, NoteTransition, VoiceId, lane_cc};
 
 const OUTPUT_CHANNELS: [Channel; 4] = [Channel::Ch1, Channel::Ch2, Channel::Ch3, Channel::Ch4];
 
@@ -47,7 +47,20 @@ impl MidiController {
         Self
     }
 
-    pub fn translate(&self, msg: &MidiMsg) -> Option<Vec<Input, 4>> {
+    pub fn translate(&self, msg: &MidiMsg, at_ms: u32) -> Option<Vec<Input, 4>> {
+        // Clock and transport are consumed here, never echoed to the output.
+        if let MidiMsg::SystemRealTime { msg } = msg {
+            let kind = match msg {
+                SystemRealTimeMsg::TimingClock => ClockKind::Tick,
+                SystemRealTimeMsg::Start => ClockKind::Start,
+                SystemRealTimeMsg::Continue => ClockKind::Continue,
+                SystemRealTimeMsg::Stop => ClockKind::Stop,
+                _ => return None,
+            };
+            let mut out = Vec::new();
+            out.push(Input::Clock { kind, at_ms }).ok();
+            return Some(out);
+        }
         let (channel, voice_msg) = match msg {
             MidiMsg::ChannelVoice { channel, msg }
             | MidiMsg::RunningChannelVoice { channel, msg } => (*channel, msg),

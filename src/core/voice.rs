@@ -60,6 +60,27 @@ impl Voice {
         out
     }
 
+    /// Passes the transport tempo to every consumer before the tick.
+    pub(super) fn set_clock(&mut self, clock: super::ClockState) {
+        for consumer in self.slots.iter_mut() {
+            consumer.set_clock(clock);
+        }
+    }
+
+    /// Aligns every clocked consumer to a transport restart.
+    pub(super) fn reset_clock(&mut self) {
+        for consumer in self.slots.iter_mut() {
+            consumer.reset_clock();
+        }
+    }
+
+    /// Applies one of a consumer's togglable controls.
+    pub(super) fn process_toggle(&mut self, slot: Slot, index: u8, on: bool) {
+        if let Some(consumer) = self.slots.get_mut(slot.as_usize()) {
+            consumer.set_toggle(index, on);
+        }
+    }
+
     /// Re-resolves the consumer at `slot` against a scale library.
     pub(super) fn refresh_scales(&mut self, library: &super::scales::ScaleLibrary, slot: Slot) {
         if let Some(consumer) = self.slots.get_mut(slot.as_usize()) {
@@ -123,6 +144,18 @@ impl Voice {
 }
 
 impl SlotConsumer {
+    pub(super) fn set_clock(&mut self, clock: super::ClockState) {
+        if let Self::ModLane(lane) = self {
+            lane.set_clock(clock);
+        }
+    }
+
+    pub(super) fn reset_clock(&mut self) {
+        if let Self::ModLane(lane) = self {
+            lane.reset_clock();
+        }
+    }
+
     pub(super) fn snapshot(&self) -> super::ConsumerSnapshot {
         let mut controls = [None; super::CONTROL_SLOTS];
         for (slot, value) in controls.iter_mut().enumerate() {
@@ -139,6 +172,7 @@ impl SlotConsumer {
                 self.mode_count(super::ModeAxis::Main),
                 self.mode_count(super::ModeAxis::Secondary),
             ],
+            toggles: [self.toggle(0), self.toggle(1), self.toggle(2), self.toggle(3)],
             text: self.text(),
             turing: self.turing_state(),
         }

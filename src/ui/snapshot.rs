@@ -1,3 +1,5 @@
+//! Snapshot-to-display-model mapping.
+
 use crate::core::{
     Activity, ConsumerSnapshot, EnvelopeMode, EnvelopeParams, Kind, LaneMode, LfoParams,
 };
@@ -99,6 +101,19 @@ pub fn model(snapshot: &ConsumerSnapshot) -> Option<UiModel> {
                     LaneMode::Turing => "TURING",
                 },
                 trigger: crate::core::Trigger::from_index(snapshot.modes[SECONDARY]),
+                rate: if snapshot.toggles[0] {
+                    match mode {
+                        LaneMode::Lfo | LaneMode::Turing => Some(
+                            crate::core::division_for(crate::core::to_u8(
+                                snapshot.controls[3].unwrap_or(0.0),
+                            ))
+                            .label,
+                        ),
+                        _ => None,
+                    }
+                } else {
+                    None
+                },
                 shape: match mode {
                     LaneMode::Passthrough => ShapeUi::Passthrough,
                     LaneMode::Lfo => ShapeUi::Lfo(lfo_params(snapshot)),

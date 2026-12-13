@@ -5,7 +5,7 @@
 //! up to ±0.5, and the function offset shifts the whole wave vertically
 //! (rectified by the clamp).
 
-use crate::core::{Activity, Controllable, Modulation, Observable, from_u8, to_u8};
+use crate::core::{Activity, ClockState, Controllable, Modulation, Observable, from_u8, to_u8};
 
 use super::rate::Rate;
 
@@ -67,6 +67,7 @@ impl LfoParams {
         Rate {
             speed: self.speed,
             speed_mult: self.speed_mult,
+            sync: false,
         }
     }
 
@@ -166,6 +167,8 @@ pub struct Lfo {
     params: LfoParams,
     phase: f32,
     looping: bool,
+    clock: ClockState,
+    sync: bool,
 }
 
 impl Lfo {
@@ -174,6 +177,8 @@ impl Lfo {
             params: LfoParams::INITIAL,
             phase: 0.0,
             looping: true,
+            clock: ClockState::DEFAULT,
+            sync: false,
         }
     }
 
@@ -248,13 +253,33 @@ impl Modulation for Lfo {
         self.set(LfoControl::Depth, value);
     }
 
+    fn set_clock(&mut self, clock: ClockState) {
+        self.clock = clock;
+    }
+
+    fn set_sync(&mut self, on: bool) {
+        self.sync = on;
+    }
+
+    fn reset_clock(&mut self) {
+        self.phase = 0.0;
+    }
+
     fn set_looping(&mut self, looping: bool) {
         self.looping = looping;
     }
 
     fn advance(&mut self, delta_ms: u32) -> Option<f32> {
-        let seconds = delta_ms as f32 / 1000.0;
-        self.phase += self.params.rate_hz() * seconds;
+        if self.clock.running || !self.sync {
+            let rate = self.params.rate();
+            let sync = self.sync;
+            let rate = Rate {
+                sync,
+                ..rate
+            };
+            let seconds = delta_ms as f32 / 1000.0;
+            self.phase += rate.cycles_per_second(self.clock) * seconds;
+        }
         if self.phase >= 1.0 {
             if !self.looping {
                 // A one-shot trigger runs a single cycle, then reports done.

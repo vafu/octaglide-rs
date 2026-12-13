@@ -36,14 +36,16 @@ fn rate_matches_the_lfo_curve() {
     let slow = Rate {
         speed: 0,
         speed_mult: 0,
+        sync: false,
     };
     assert!((slow.hz() - 0.1).abs() < 1e-6);
     let fast = Rate {
         speed: 127,
         speed_mult: 127,
+        sync: false,
     };
     assert!((fast.hz() - 640.0).abs() < 1e-3);
-    assert!((fast.period_ms() - 1.5625).abs() < 1e-3);
+    assert!((fast.period_ms(crate::core::ClockState::DEFAULT) - 1.5625).abs() < 1e-3);
 }
 
 #[test]
@@ -350,7 +352,7 @@ fn smoothing_is_tempo_relative() {
         turing.start();
         turing.advance(0);
 
-        let period = turing.rate.period_ms();
+        let period = turing.rate.period_ms(crate::core::ClockState::DEFAULT);
         turing.set_register(0b1111_1111);
         turing.advance(0);
         // Just before the next clock the ramp has arrived.
@@ -361,4 +363,72 @@ fn smoothing_is_tempo_relative() {
             turing.level()
         );
     }
+}
+
+#[test]
+fn synced_period_follows_the_division_and_tempo() {
+    // 1/4 note at 120 BPM is 500 ms; each multiplier halves it.
+    let quarter = (0..128u8)
+        .find(|speed| crate::core::division_for(*speed).label == "1/4")
+        .expect("1/4 division is reachable");
+    let rate = Rate {
+        speed: quarter,
+        speed_mult: 0,
+        sync: true,
+    };
+    let clock = crate::core::ClockState {
+        bpm: 120.0,
+        running: true,
+    };
+    assert!((rate.period_ms(clock) - 500.0).abs() < 1.0);
+
+    let double = Rate {
+        speed_mult: 43, // 2x
+        ..rate
+    };
+    assert!((double.period_ms(clock) - 250.0).abs() < 1.0);
+
+    // A different tempo scales the same division.
+    let fast = crate::core::ClockState {
+        bpm: 240.0,
+        running: true,
+    };
+    assert!((rate.period_ms(fast) - 250.0).abs() < 1.0);
+}
+
+#[test]
+fn transport_stop_holds_a_synced_loop() {
+    let mut turing = slow_turing(len_value(8), LOCKED);
+    turing.set_control(3, 0.0); // shortest division, so a step would happen
+    turing.set_sync(true);
+    turing.set_clock(crate::core::ClockState {
+        bpm: 120.0,
+        running: false,
+    });
+    let before = turing.state().register;
+    turing.advance(200);
+    assert_eq!(turing.state().register, before, "a stopped transport holds");
+
+    // The same advance steps once the transport runs.
+    turing.set_clock(crate::core::ClockState {
+        bpm: 120.0,
+        running: true,
+    });
+    turing.advance(200);
+    assert_ne!(turing.state().register, before, "running advances");
+}
+
+#[test]
+fn transport_start_aligns_the_loop() {
+    let mut turing = slow_turing(len_value(8), LOCKED);
+    turing.set_sync(true);
+    turing.set_clock(crate::core::ClockState {
+        bpm: 120.0,
+        running: true,
+    });
+    for _ in 0..4 {
+        turing.advance(200);
+    }
+    turing.reset_clock();
+    assert_eq!(turing.state().step, 0);
 }

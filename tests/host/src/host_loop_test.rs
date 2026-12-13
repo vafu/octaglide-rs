@@ -49,6 +49,7 @@ fn unclaimed_midi_republishes_but_unchanged_display_is_suppressed() {
             &MidiController::new(),
             &mut handles.output_sender,
             AppEvent::Midi(cc),
+            0,
         )
         .await;
 

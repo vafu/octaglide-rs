@@ -26,6 +26,7 @@ pub use self::lane::{LaneMode, ModLaneConsumer};
 pub use self::noop::Noop;
 pub use self::octave::Octave;
 pub use self::quantizer::Quantizer;
+pub use self::rate::division_for;
 pub use self::window::LevelWindow;
 pub use self::turing::{TuringState, dac_level};
 

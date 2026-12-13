@@ -60,6 +60,8 @@ fn passthrough_snapshot() -> DisplaySnapshot {
         lanes: [None; crate::core::LANE_COUNT],
         minis: [crate::ui::MiniState::Empty; 4],
         pickup: 0,
+        bpm: 120.0,
+        sync: false,
     }
 }
 
@@ -72,6 +74,7 @@ fn envelope_snapshot() -> DisplaySnapshot {
         model: Some(UiModel::ModTrigger(ModTriggerUi {
             name: "Envelope",
             trigger: crate::core::Trigger::NOTE_ONCE,
+            rate: None,
             shape: ShapeUi::Envelope(crate::core::EnvelopeParams {
                 attack: crate::core::EnvelopeStageParams {
                     duration: 20,
@@ -94,6 +97,8 @@ fn envelope_snapshot() -> DisplaySnapshot {
         lanes: [None; crate::core::LANE_COUNT],
         minis: [crate::ui::MiniState::Empty; 4],
         pickup: 0,
+        bpm: 120.0,
+        sync: false,
     }
 }
 
@@ -120,12 +125,15 @@ fn lfo_snapshot() -> DisplaySnapshot {
         model: Some(UiModel::ModTrigger(ModTriggerUi {
             name: "LFO",
             trigger: crate::core::Trigger::FREE_LOOP,
+            rate: None,
             shape: ShapeUi::Lfo(crate::core::LfoParams::INITIAL),
         })),
         playhead: None,
         lanes: [None; crate::core::LANE_COUNT],
         minis: [crate::ui::MiniState::Empty; 4],
         pickup: 0,
+        bpm: 120.0,
+        sync: false,
     }
 }
 
@@ -183,6 +191,8 @@ fn quantizer_snapshot_draws_its_readout() {
         lanes: [None; crate::core::LANE_COUNT],
         minis: [crate::ui::MiniState::Empty; 4],
         pickup: 0,
+        bpm: 120.0,
+        sync: false,
     };
     let mut display = TestDisplay::new();
     draw_snapshot(&mut display, &snapshot).expect("quantizer readout draws");
@@ -199,6 +209,7 @@ fn turing_snapshot_draws_a_staircase() {
         model: Some(UiModel::ModTrigger(ModTriggerUi {
             name: "Turing",
             trigger: crate::core::Trigger::FREE_LOOP,
+            rate: None,
             shape: ShapeUi::Turing(crate::ui::TuringParams {
                 register: 0b1010_1100,
                 length: 8,
@@ -211,6 +222,8 @@ fn turing_snapshot_draws_a_staircase() {
         lanes: [None; crate::core::LANE_COUNT],
         minis: [crate::ui::MiniState::Empty; 4],
         pickup: 0,
+        bpm: 120.0,
+        sync: false,
     };
     let mut display = TestDisplay::new();
     draw_snapshot(&mut display, &snapshot).expect("Turing plot draws");
@@ -227,6 +240,7 @@ fn turing_draws_one_bar_and_one_dot_per_stage() {
         model: Some(UiModel::ModTrigger(ModTriggerUi {
             name: "TURING",
             trigger: crate::core::Trigger::FREE_LOOP,
+            rate: None,
             shape: ShapeUi::Turing(crate::ui::TuringParams {
                 register: 0b1011_0010,
                 length: 8,
@@ -239,6 +253,8 @@ fn turing_draws_one_bar_and_one_dot_per_stage() {
         lanes: [None; crate::core::LANE_COUNT],
         minis: [crate::ui::MiniState::Empty; 4],
         pickup: 0,
+        bpm: 120.0,
+        sync: false,
     };
     let mut display = TestDisplay::new();
     draw_snapshot(&mut display, &snapshot).expect("Turing stages draw");
@@ -263,6 +279,7 @@ fn turing_hollow_dot_is_a_square() {
         model: Some(UiModel::ModTrigger(ModTriggerUi {
             name: "TURING",
             trigger: crate::core::Trigger::FREE_LOOP,
+            rate: None,
             shape: ShapeUi::Turing(crate::ui::TuringParams {
                 register: 0, // every bit clear: all dots hollow
                 length: 8,
@@ -275,6 +292,8 @@ fn turing_hollow_dot_is_a_square() {
         lanes: [None; crate::core::LANE_COUNT],
         minis: [crate::ui::MiniState::Empty; 4],
         pickup: 0,
+        bpm: 120.0,
+        sync: false,
     };
     let mut display = TestDisplay::new();
     draw_snapshot(&mut display, &snapshot).expect("Turing dots draw");
@@ -305,6 +324,7 @@ fn turing_bars_start_at_the_window_floor() {
         model: Some(UiModel::ModTrigger(ModTriggerUi {
             name: "TURING",
             trigger: crate::core::Trigger::FREE_LOOP,
+            rate: None,
             shape: ShapeUi::Turing(crate::ui::TuringParams {
                 register: 0, // every bit clear
                 length: 8,
@@ -317,6 +337,8 @@ fn turing_bars_start_at_the_window_floor() {
         lanes: [None; crate::core::LANE_COUNT],
         minis: [crate::ui::MiniState::Empty; 4],
         pickup: 0,
+        bpm: 120.0,
+        sync: false,
     };
     let mut display = TestDisplay::new();
     draw_snapshot(&mut display, &snapshot).expect("Turing stages draw");

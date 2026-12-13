@@ -10,6 +10,7 @@ fn snapshot(controls: [Option<f32>; 8]) -> crate::core::ConsumerSnapshot {
         controls,
         modes: [0, 0],
         mode_counts: [3, 0],
+        toggles: [false; 4],
         text: None,
         turing: None,
     }
@@ -20,6 +21,7 @@ fn status(consumer: Option<crate::core::ConsumerSnapshot>) -> crate::core::Statu
         consumer,
         activity: crate::core::Activity::Idle,
         lanes: [None; crate::core::LANE_COUNT],
+        bpm: 120.0,
     }
 }
 
@@ -588,6 +590,7 @@ fn playhead_maps_lfo_phase_onto_the_plot() {
     let model = crate::ui::UiModel::ModTrigger(crate::ui::ModTriggerUi {
         name: "LFO",
         trigger: crate::core::Trigger::FREE_LOOP,
+        rate: None,
         shape: crate::ui::ShapeUi::Lfo(crate::core::LfoParams::INITIAL),
     });
     let head = crate::ui::snapshot::playhead(&model, crate::core::Activity::Lfo { phase: 0.25 })
@@ -700,4 +703,42 @@ fn turing_flip_percent_reaches_the_midpoint() {
     assert_eq!(params(0).flip_percent(), 100);
     assert_eq!(params(63).flip_percent(), 50);
     assert_eq!(params(64).flip_percent(), 50);
+}
+
+#[test]
+fn encoder_plus_lane_button_toggles_a_control() {
+    let mut ui = controller();
+    let snap = snapshot([None; 8]);
+    let _ = ui.handle(UiEvent::EncoderClick { pressed: true }, None);
+    let _ = ui.handle(
+        UiEvent::Button {
+            index: 2,
+            pressed: true,
+        },
+        Some(snap),
+    );
+    let updates = ui.handle(
+        UiEvent::Button {
+            index: 2,
+            pressed: false,
+        },
+        Some(snap),
+    );
+    assert!(matches!(
+        updates.first(),
+        Some(crate::core::Input::Toggle { index: 2, on: true, .. })
+    ));
+    let _ = ui.handle(UiEvent::EncoderClick { pressed: false }, None);
+}
+
+#[test]
+fn synced_lane_reports_its_division() {
+    let mut snap = snapshot_with_mode(3, 5); // LFO
+    snap.toggles[0] = true;
+    snap.controls[3] = Some(1.0); // slowest division
+    let model = crate::ui::snapshot::model_for_tests(&snap).expect("LFO model");
+    let crate::ui::UiModel::ModTrigger(trigger) = model else {
+        panic!("expected a modulation lane model");
+    };
+    assert_eq!(trigger.rate, Some("4 bars"));
 }

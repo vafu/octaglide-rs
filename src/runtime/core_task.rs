@@ -62,10 +62,10 @@ impl<'a> CoreLoop<'a> {
     }
 
     /// Handles one application event, then republishes status.
-    pub async fn event(&mut self, event: AppEvent) {
+    pub async fn event(&mut self, event: AppEvent, at_ms: u32) {
         match event {
             AppEvent::Midi(msg) => {
-                if let Some(inputs) = self.midi.translate(&msg) {
+                if let Some(inputs) = self.midi.translate(&msg, at_ms) {
                     for input in inputs {
                         let routed = self.core.process(input).await;
                         // Only an unclaimed CC passes through raw; notes and
@@ -116,8 +116,11 @@ pub async fn handle_event(
     midi: &MidiController,
     output: &mut OutputSender,
     event: AppEvent,
+    at_ms: u32,
 ) {
-    CoreLoop::new(core, ui, midi, output).event(event).await;
+    CoreLoop::new(core, ui, midi, output)
+        .event(event, at_ms)
+        .await;
 }
 
 /// Runs Core's event loop for the lifetime of the runtime.
@@ -140,7 +143,8 @@ pub async fn run_core<C: Clock>(
         match futures::future::select(receive, delay).await {
             Either::Left((event, _)) => {
                 if let Ok(event) = event {
-                    loop_state.event(event).await;
+                    let now = C::now_ms();
+                    loop_state.event(event, now).await;
                 }
             }
             Either::Right((_, _)) => {

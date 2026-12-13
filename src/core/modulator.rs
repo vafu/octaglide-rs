@@ -2,7 +2,7 @@
 
 use enum_dispatch::enum_dispatch;
 
-use crate::core::OutputEvents;
+use crate::core::{ClockState, OutputEvents};
 // `#[enum_dispatch]` on a trait generates impls for every enum linked to it,
 // so that enum must be nameable here.
 use crate::core::consumers::{Glider, ModLaneConsumer, Noop, Octave, Quantizer, SlotConsumer};
@@ -91,6 +91,19 @@ pub trait Controllable {
 
     /// Applies a normalized control value. Undeclared addresses are ignored.
     fn set_control(&mut self, _control: u8, _value: f32) {}
+
+    /// Number of togglable controls this consumer exposes.
+    fn toggle_count(&self) -> u8 {
+        4
+    }
+
+    /// Current state of one togglable control.
+    fn toggle(&self, _index: u8) -> bool {
+        false
+    }
+
+    /// Applies one togglable control. Undeclared toggles are ignored.
+    fn set_toggle(&mut self, _index: u8, _on: bool) {}
 }
 
 /// Which selectable axis an encoder turn addresses.
@@ -181,4 +194,13 @@ pub trait Modulation: Controllable {
     ///
     /// Shapes that do not accept an input CC keep the default no-op.
     fn apply_input(&mut self, _value: f32) {}
+
+    /// Receives the transport tempo for the upcoming tick.
+    fn set_clock(&mut self, _clock: ClockState) {}
+
+    /// Switches between free-running rate and musical division.
+    fn set_sync(&mut self, _on: bool) {}
+
+    /// Aligns the shape to a transport restart.
+    fn reset_clock(&mut self) {}
 }
