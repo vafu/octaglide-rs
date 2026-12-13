@@ -66,7 +66,8 @@ where
             .draw(display)?;
         }
         MiniState::Lfo { shape } => {
-            let span = (height - 2) as f32;
+            // Use the full padded height so the shape reads at a glance.
+            let span = (height - 1) as f32;
             let position = shape as f32 / 127.0 * 3.0;
             let to_y = |x: i32| {
                 let phase = x as f32 / (width - 1).max(1) as f32;
@@ -124,11 +125,11 @@ where
                 mode,
                 trigger: crate::core::Trigger::NOTE_ONCE,
             };
-            let span = (height - 2) as f32;
+            let span = (height - 1) as f32;
             let to_y = |x: i32| {
                 let sample = x as u32 * 127 / (width - 1).max(1) as u32;
                 let level = crate::ui::envelope_plot_level(&params, sample);
-                top + 1 + (span * (1.0 - level)) as i32
+                top + (span * (1.0 - level)) as i32
             };
             let mut previous = to_y(0);
             for x in 1..width {

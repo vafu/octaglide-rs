@@ -36,7 +36,10 @@ where
 
     // A hairline keeps the strip visually separate from the bars.
     Line::new(
-        Point::new(rect.top_left.x + rect.size.width as i32 - 1, rect.top_left.y),
+        Point::new(
+            rect.top_left.x + rect.size.width as i32 - 1,
+            rect.top_left.y,
+        ),
         Point::new(
             rect.top_left.x + rect.size.width as i32 - 1,
             rect.top_left.y + height - 1,

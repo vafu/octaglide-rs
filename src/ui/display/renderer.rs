@@ -19,12 +19,12 @@ const STRIP_W: i32 = 8;
 /// Bars and body start after the strip.
 const LEFT: i32 = STRIP_W;
 const WIDTH: u32 = 128 - STRIP_W as u32;
-const BAR_H: u32 = 8;
+const BAR_H: u32 = 10;
 const VOICE_BAR_Y: i32 = 0;
-const LANE_BAR_Y: i32 = 48;
+const LANE_BAR_Y: i32 = 54;
 /// Body area between the two bars.
 const BODY_TOP: i32 = 10;
-const BODY_BOT: i32 = 46;
+const BODY_BOT: i32 = 54;
 
 /// Draws one complete frame for the given snapshot.
 pub fn draw_snapshot<D>(display: &mut D, snapshot: &DisplaySnapshot) -> Result<(), D::Error>

@@ -40,7 +40,7 @@ where
     let inverted_style = MonoTextStyle::new(&FONT_4X6, BinaryColor::Off);
     let centered = TextStyleBuilder::new()
         .alignment(Alignment::Center)
-        .baseline(Baseline::Bottom)
+        .baseline(Baseline::Middle)
         .build();
 
     for (index, cell) in cells.iter().enumerate() {
@@ -49,7 +49,7 @@ where
             Point::new(left, rect.top_left.y),
             Size::new(width, rect.size.height),
         );
-        let center = Point::new(left + width as i32 / 2, rect.top_left.y + height - 1);
+        let center = Point::new(left + width as i32 / 2, rect.top_left.y + height / 2);
 
         if index == selected {
             cell_rect

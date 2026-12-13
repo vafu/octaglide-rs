@@ -245,7 +245,7 @@ fn turing_draws_one_bar_and_one_dot_per_stage() {
 
     // Every stage draws a dot at its centre; hollow dots light the ring, not
     // the centre, so probe the top of the ring.
-    let dot_lit = |x: i32| (41..=45).any(|y| display.pixels[(y * 128 + x) as usize]);
+    let dot_lit = |x: i32| (48..=52).any(|y| display.pixels[(y * 128 + x) as usize]);
     for stage in 0..8 {
         let x = 8 + stage * 15 + 7;
         assert!(dot_lit(x), "stage {stage} dot is drawn");
@@ -283,7 +283,7 @@ fn turing_hollow_dot_is_a_square() {
     // inside stays hollow.
     let lit = |x: i32, y: i32| display.pixels[(y * 128 + x) as usize];
     let cx = 15; // centre of stage 0
-    let cy = 43;
+    let cy = 51;
     assert!(lit(cx - 1, cy - 2), "top edge is lit");
     assert!(lit(cx + 1, cy - 2), "top edge is lit");
     assert!(lit(cx - 2, cy), "left edge is lit");
