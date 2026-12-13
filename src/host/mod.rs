@@ -178,6 +178,7 @@ fn map_key(key: Keycode) -> Option<HostKey> {
         Keycode::S => HostKey::Button(1),
         Keycode::D => HostKey::Button(2),
         Keycode::F => HostKey::Button(3),
+        Keycode::Space => HostKey::Button(crate::ui::SHIFT_BUTTON_INDEX),
         Keycode::Q => HostKey::EncoderCcw,
         Keycode::E => HostKey::EncoderCw,
         Keycode::T => HostKey::EncoderClick,

@@ -3,7 +3,7 @@ use rtic_monotonics::{
     systick::{ExtU32, Systick},
 };
 
-use crate::ui::{ButtonEdge, ButtonSender, ENCODER_BUTTON_INDEX};
+use crate::ui::{ButtonEdge, ButtonSender, ENCODER_BUTTON_INDEX, SHIFT_BUTTON_INDEX};
 use crate::{
     app::CoreSender,
     app_event::AppEvent,
@@ -34,6 +34,37 @@ fn handle_button<P>(pin: &gpio::Input<P>, sender: &mut ButtonSender, index: u8, 
         .try_send(ButtonEdge {
             index,
             pressed: !pin.is_set(),
+            at_ms: now_ms,
+        })
+        .ok();
+}
+
+/// Hold this long and the shift button resets the MCU instead.
+pub const SHIFT_RESET_HOLD_MS: u32 = 3000;
+
+pub fn handle_shift_interrupt(cx: crate::app::shift_button_isr::Context<'_>) {
+    let now_ms = Systick::now().duration_since_epoch().to_millis();
+    let pin = cx.local.shift_btn;
+    if !pin.is_triggered() {
+        return;
+    }
+    pin.clear_triggered();
+
+    let pressed = !pin.is_set();
+    if pressed {
+        *cx.local.shift_pressed_at = Some(now_ms);
+    } else if let Some(since) = cx.local.shift_pressed_at.take()
+        && now_ms.wrapping_sub(since) >= SHIFT_RESET_HOLD_MS
+    {
+        // Escape hatch: the switch used to be the reset button.
+        cortex_m::peripheral::SCB::sys_reset();
+    }
+
+    cx.local
+        .shift_sender
+        .try_send(ButtonEdge {
+            index: SHIFT_BUTTON_INDEX,
+            pressed,
             at_ms: now_ms,
         })
         .ok();

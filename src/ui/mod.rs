@@ -28,6 +28,8 @@ pub struct ButtonEdge {
 }
 
 pub const ENCODER_BUTTON_INDEX: u8 = 4;
+/// Shift button: the repurposed reset switch on P7.
+pub const SHIFT_BUTTON_INDEX: u8 = 5;
 pub const BUTTON_QUEUE_CAPACITY: usize = 16;
 pub type ButtonSender = rtic_sync::channel::Sender<'static, ButtonEdge, BUTTON_QUEUE_CAPACITY>;
 pub type ButtonReceiver = rtic_sync::channel::Receiver<'static, ButtonEdge, BUTTON_QUEUE_CAPACITY>;

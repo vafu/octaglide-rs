@@ -30,6 +30,8 @@ pub struct Controller {
     tracks: [Track; MAX_VOICES],
     selected: Selection,
     encoder_held: bool,
+    /// Shift is held, for gestures that use it as a modifier.
+    shift_held: bool,
     /// True when the current encoder hold was used for something else.
     encoder_used: bool,
     captured_buttons: u8,
@@ -58,6 +60,7 @@ impl Controller {
             tracks,
             selected: Selection::default(),
             encoder_held: false,
+            shift_held: false,
             encoder_used: false,
             captured_buttons: 0,
             armed_buttons: 0,
@@ -76,6 +79,7 @@ impl Controller {
     pub fn selected(&self) -> Selection {
         self.selected
     }
+
 
     pub fn publish(&mut self, status: Status) {
         let track = self
@@ -193,6 +197,12 @@ impl Controller {
                         self.cycle_section();
                     }
                 }
+            }
+            UiEvent::Button {
+                index: crate::ui::SHIFT_BUTTON_INDEX,
+                pressed,
+            } => {
+                self.shift_held = pressed;
             }
             UiEvent::Button { index, pressed } if index < 4 => {
                 let mask = 1 << index;

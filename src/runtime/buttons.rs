@@ -5,12 +5,12 @@ use futures::future::{Either, select};
 use crate::{
     app_event::{AppEvent, AppSender},
     core::Clock,
-    ui::{ButtonDebouncer, ButtonReceiver, ENCODER_BUTTON_INDEX, UiEvent},
+    ui::{ButtonDebouncer, ButtonReceiver, ENCODER_BUTTON_INDEX, SHIFT_BUTTON_INDEX, UiEvent},
 };
 
 /// Turns raw edge interrupts into debounced UI button events.
 pub async fn run_buttons<C: Clock>(mut receiver: ButtonReceiver, mut sender: AppSender) -> ! {
-    let mut buttons = [const { ButtonDebouncer::new() }; ENCODER_BUTTON_INDEX as usize + 1];
+    let mut buttons = [const { ButtonDebouncer::new() }; SHIFT_BUTTON_INDEX as usize + 1];
     loop {
         let edge = if buttons.iter().any(ButtonDebouncer::release_pending) {
             let receive = receiver.recv();

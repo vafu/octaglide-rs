@@ -58,7 +58,8 @@ mod app {
         tx_bus: Bus, // USB output; owned by midi_dispatch
         led: board::Led,
         core: Core,
-        reset_btn: gpio::Input<pins::P7>,
+        shift_btn: gpio::Input<pins::P7>,
+        shift_sender: ButtonSender,
         button1: gpio::Input<pins::P28>,
         button2: gpio::Input<pins::P29>,
         button3: gpio::Input<pins::P30>,
@@ -140,13 +141,14 @@ mod app {
         let button_sender = handles.button_sender;
         let midi_controller = MidiController::new();
 
-        // The reset button connects P7 to ground, so use a pullup and falling-edge interrupt.
+        // The reset switch connects P7 to ground. It is now a UI shift button,
+        // so it needs both edges; a long hold still resets the MCU.
         iomuxc::configure(
             &mut pins.p7,
             iomuxc::Config::zero().set_pull_keeper(Some(iomuxc::PullKeeper::Pullup100k)),
         );
-        let reset_btn = gpio2.input(pins.p7);
-        gpio2.set_interrupt(&reset_btn, Some(gpio::Trigger::FallingEdge));
+        let shift_btn = gpio2.input(pins.p7);
+        gpio2.set_interrupt(&shift_btn, Some(gpio::Trigger::EitherEdge));
 
         // The encoder connects A/B/click to P39/P40/P41 and common/switch to ground.
         // The PCB supplies external pullups and debounce capacitors on all three signals.
@@ -202,6 +204,7 @@ mod app {
         let enc_sender = core_sender.clone();
         let enc_button_sender = button_sender.clone();
         let buttons_gpio3_sender = button_sender.clone();
+        let shift_sender = button_sender.clone();
         let buttons_gpio4_sender = button_sender;
         button_task::spawn(handles.button_receiver, core_sender.clone()).unwrap();
         read_sliders::spawn(core_sender).unwrap();
@@ -217,13 +220,14 @@ mod app {
                 tx_bus: Bus::Usb(usb_bus),
                 led: board::led(&mut gpio2, pins.p13),
                 core: Core::new(output_sender.clone()),
-                reset_btn,
+                shift_btn,
                 button1,
                 button2,
                 button3,
                 button4,
                 buttons_gpio3_sender,
                 buttons_gpio4_sender,
+                shift_sender,
                 adc1,
                 adc2,
                 slider0,
@@ -331,17 +335,18 @@ mod app {
         led.clear();
     }
 
-    /// Reset button interrupt handler
+    /// Shift button interrupt handler.
     ///
-    /// P7 (GPIO2_IO17) is pulled high and grounded by the reset switch.
-    /// A falling edge immediately resets the MCU.
-    #[task(binds = GPIO2_COMBINED_16_31, local = [reset_btn], priority = 4)]
-    fn reset_button_isr(cx: reset_button_isr::Context) {
-        let btn = cx.local.reset_btn;
-        if btn.is_triggered() {
-            btn.clear_triggered();
-            cortex_m::peripheral::SCB::sys_reset();
-        }
+    /// P7 (GPIO2_IO17) is pulled high and grounded by the old reset switch.
+    /// Both edges are captured so the UI can use it as a held modifier; a hold
+    /// longer than [`SHIFT_RESET_HOLD_MS`] still resets the MCU.
+    #[task(
+        binds = GPIO2_COMBINED_16_31,
+        local = [shift_btn, shift_sender, shift_pressed_at: Option<u32> = None],
+        priority = 4
+    )]
+    fn shift_button_isr(cx: shift_button_isr::Context) {
+        crate::teensy::hardware::handle_shift_interrupt(cx);
     }
 
     /// Rotary encoder interrupt handler: P39 (A), P40 (B), P41 (Click).
