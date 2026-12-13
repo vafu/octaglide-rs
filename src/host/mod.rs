@@ -65,7 +65,7 @@ async fn application() {
         handles.output_sender.clone(),
         handles.ui_writer.clone(),
     );
-    let button_task = run_buttons::<TokioClock>(handles.button_receiver, handles.app_sender);
+    let button_task = run_buttons::<TokioClock>(handles.button_receiver, handles.app_sender.clone());
     let midi_task =
         run_midi_dispatch(midi, handles.output_receiver, crate::midi::MidiController::new());
 
