@@ -103,3 +103,8 @@ bench = false
 opt-level = "z"     # Optimize for size
 # debug = true        # Keep debug symbols
 # lto = "thin"        # Enable Link Time Optimization
+
+[profile.release]
+# The ITCM text region is only 192 KiB; size optimisation keeps the
+# firmware inside it.
+opt-level = "s"

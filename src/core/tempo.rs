@@ -119,9 +119,19 @@ impl MidiClock {
         }
         let mut sorted = [0u32; MIDI_PPQN as usize];
         sorted[..self.len].copy_from_slice(&self.intervals[..self.len]);
-        let slice = &mut sorted[..self.len];
-        slice.sort_unstable();
-        let median = slice[slice.len() / 2];
+        // Insertion sort: 24 entries, and far smaller than the generic sort.
+        let mut i = 1;
+        while i < self.len {
+            let value = sorted[i];
+            let mut j = i;
+            while j > 0 && sorted[j - 1] > value {
+                sorted[j] = sorted[j - 1];
+                j -= 1;
+            }
+            sorted[j] = value;
+            i += 1;
+        }
+        let median = sorted[self.len / 2];
         if median > 0 {
             self.bpm = 60_000.0 / (median as f32 * MIDI_PPQN as f32);
         }
