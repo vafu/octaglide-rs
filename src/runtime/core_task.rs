@@ -76,7 +76,9 @@ impl<'a> CoreLoop<'a> {
                             if self.output.is_full() {
                                 crate::output::note_full();
                             }
-                            self.output.send(OutputMessage::Raw(msg.clone())).await.ok();
+                            if self.output.send(OutputMessage::Raw(msg.clone())).await.is_err() {
+                                log::warn!("output channel closed (raw routed)");
+                            }
                         }
                     }
                 } else {
@@ -84,7 +86,9 @@ impl<'a> CoreLoop<'a> {
                     if self.output.is_full() {
                         crate::output::note_full();
                     }
-                    self.output.send(OutputMessage::Raw(msg)).await.ok();
+                    if self.output.send(OutputMessage::Raw(msg)).await.is_err() {
+                        log::warn!("output channel closed (raw)");
+                    }
                 }
             }
             AppEvent::Ui(event) => {

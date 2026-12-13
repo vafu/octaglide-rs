@@ -53,7 +53,9 @@ impl UartMidiBus {
         let status = self.uart.status();
         if status.contains(Status::RECEIVE_FULL) {
             while let Ok(Some(byte)) = self.uart.try_read() {
-                self.rx_buf.push_back(byte).ok();
+                if self.rx_buf.push_back(byte).is_err() {
+                    log::warn!("MIDI RX buffer full; byte dropped");
+                }
             }
 
             loop {

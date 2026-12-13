@@ -28,7 +28,9 @@ impl HeldNotes {
             self.notes.remove(pos);
         }
         let previous_top = self.notes.last().copied();
-        self.notes.push(note).ok();
+        if self.notes.push(note).is_err() {
+            log::warn!("held-note stack full");
+        }
         self.bits[note as usize / 32] |= 1 << (note % 32);
         PressResult { previous_top }
     }

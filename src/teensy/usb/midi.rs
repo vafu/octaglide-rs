@@ -27,6 +27,7 @@ impl MidiBus for UsbMidiBus {
 
     fn send(&mut self, msg: &MidiMsg) {
         if !usbhost::midi_connected() {
+            log::debug!("USB MIDI not connected; message dropped");
             return;
         }
         usbhost::send_midi_no_task(msg);

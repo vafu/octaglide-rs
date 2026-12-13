@@ -7,7 +7,7 @@ use super::routing::{Kind, PATCH, ROUTES};
 use super::scales::ScaleLibrary;
 use super::tempo::{ClockShared, ClockSource, MidiClock};
 use super::{
-    Core, HeldNotes, Input, MAX_VOICES, NoteKind, NoteTransition, OutputEvents, Slot, Voice,
+    Core, HeldNotes, Input, MAX_VOICES, NoteKind, NoteTransition, Slot, Voice,
     VoiceId,
 };
 
@@ -185,7 +185,9 @@ impl Core {
             if self.output.is_full() {
                 crate::output::note_full();
             }
-            self.output.send(OutputMessage::Semantic(msg)).await.ok();
+            if self.output.send(OutputMessage::Semantic(msg)).await.is_err() {
+                log::warn!("output channel closed (semantic)");
+            }
         }
     }
 }

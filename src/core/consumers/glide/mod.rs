@@ -272,13 +272,17 @@ impl Mutator for Glider {
                 NoteKind::Press if transition.velocity > 0 => {
                     let pressed = *transition;
                     for msg in self.handle_note_on(&pressed) {
-                        out.push(msg).ok();
+                        if out.push(msg).is_err() {
+                            log::warn!("glide output overflow");
+                        }
                     }
                 }
                 NoteKind::Release => {
                     let released = *transition;
                     for msg in self.handle_note_off(&released) {
-                        out.push(msg).ok();
+                        if out.push(msg).is_err() {
+                            log::warn!("glide output overflow");
+                        }
                     }
                 }
                 NoteKind::Press => {}

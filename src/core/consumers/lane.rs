@@ -347,6 +347,26 @@ impl Timed for ModLaneConsumer {
                     self.begin();
                 } else {
                     self.running = false;
+                    // A finished shape is at its terminal level (zero for an
+                    // envelope). Bypass the rate gate so the receiving CV
+                    // actually closes; otherwise the last update is lost.
+                    if let Some(last) = self.last_emitted
+                        && last > MIN_EMIT_STEP
+                    {
+                        self.last_emitted = Some(0.0);
+                        let mut out = OutputEvents::new();
+                        if out
+                            .push(VoiceOutput::Control {
+                                voice: self.voice,
+                                lane: self.lane,
+                                value: 0.0,
+                            })
+                            .is_err()
+                        {
+                            log::warn!("lane output overflow (final)");
+                        }
+                        return Some(out);
+                    }
                 }
                 return None;
             }
@@ -363,12 +383,16 @@ impl Timed for ModLaneConsumer {
         self.last_emitted = Some(level);
 
         let mut out = OutputEvents::new();
-        out.push(VoiceOutput::Control {
-            voice: self.voice,
-            lane: self.lane,
-            value: level,
-        })
-        .ok();
+        if out
+            .push(VoiceOutput::Control {
+                voice: self.voice,
+                lane: self.lane,
+                value: level,
+            })
+            .is_err()
+        {
+            log::warn!("lane output overflow");
+        }
         Some(out)
     }
 }

@@ -75,7 +75,9 @@ impl MidiController {
                 return Some(Vec::new());
             }
             let mut out = Vec::new();
-            out.push(Input::Clock { kind, at_ms }).ok();
+            if out.push(Input::Clock { kind, at_ms }).is_err() {
+                log::warn!("input vector overflow (clock)");
+            }
             return Some(out);
         }
         let (channel, voice_msg) = match msg {
@@ -110,7 +112,9 @@ impl MidiController {
                 // LSB halves and semantic CC variants stay raw for now.
                 _ => return None,
             };
-            out.push(input).ok();
+            if out.push(input).is_err() {
+                log::warn!("input vector overflow");
+            }
         }
         Some(out)
     }

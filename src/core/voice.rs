@@ -38,7 +38,9 @@ impl Voice {
                     velocity: transition.velocity,
                 },
             };
-            out.push(note).ok();
+            if out.push(note).is_err() {
+                log::warn!("voice output overflow (note)");
+            }
         }
 
         out
@@ -109,7 +111,9 @@ impl Voice {
         for consumer in self.slots.iter_mut() {
             if let Some(messages) = consumer.advance(delta_ms) {
                 for msg in messages {
-                    out.push(msg).ok();
+                    if out.push(msg).is_err() {
+                        log::warn!("voice output overflow (advance)");
+                    }
                 }
             }
         }

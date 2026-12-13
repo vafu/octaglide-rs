@@ -28,19 +28,25 @@ pub async fn run_buttons<C: Clock>(mut receiver: ButtonReceiver, mut sender: App
         // Settle releases that preceded this edge, even if the task was delayed.
         let at_ms = edge.as_ref().map_or_else(C::now_ms, |edge| edge.at_ms);
         while let Some(index) = crate::ui::take_next_release(&mut buttons, at_ms) {
-            sender
+            if sender
                 .send(AppEvent::Ui(button_input(index as u8, false)))
                 .await
-                .ok();
+                .is_err()
+            {
+                log::warn!("app queue closed (button release)");
+            }
         }
         if let Some(edge) = edge
             && let Some(button) = buttons.get_mut(edge.index as usize)
             && button.update(edge.at_ms, edge.pressed)
         {
-            sender
+            if sender
                 .send(AppEvent::Ui(button_input(edge.index, true)))
                 .await
-                .ok();
+                .is_err()
+            {
+                log::warn!("app queue closed (button press)");
+            }
         }
     }
 }

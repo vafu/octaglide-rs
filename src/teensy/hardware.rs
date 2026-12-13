@@ -30,13 +30,16 @@ fn handle_button<P>(pin: &gpio::Input<P>, sender: &mut ButtonSender, index: u8, 
     }
     pin.clear_triggered();
     // Interrupts only capture edges; the button task owns debounce and state.
-    sender
+    if sender
         .try_send(ButtonEdge {
             index,
             pressed: !pin.is_set(),
             at_ms: now_ms,
         })
-        .ok();
+        .is_err()
+    {
+        log::warn!("button queue full");
+    }
 }
 
 pub fn handle_shift_interrupt(cx: crate::app::shift_button_isr::Context<'_>) {
@@ -48,14 +51,18 @@ pub fn handle_shift_interrupt(cx: crate::app::shift_button_isr::Context<'_>) {
     pin.clear_triggered();
 
     let pressed = !pin.is_set();
-    cx.local
+    if cx
+        .local
         .shift_sender
         .try_send(ButtonEdge {
             index: SHIFT_BUTTON_INDEX,
             pressed,
             at_ms: now_ms,
         })
-        .ok();
+        .is_err()
+    {
+        log::warn!("shift queue full");
+    }
 }
 
 pub fn handle_encoder_interrupt(cx: crate::app::encoder_isr::Context<'_>) {
