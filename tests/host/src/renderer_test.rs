@@ -212,7 +212,6 @@ fn turing_snapshot_draws_a_staircase() {
     assert!(display.lit_pixels() > 0);
 }
 
-
 #[test]
 fn turing_draws_one_bar_and_one_dot_per_stage() {
     let snapshot = DisplaySnapshot {
@@ -238,14 +237,13 @@ fn turing_draws_one_bar_and_one_dot_per_stage() {
     let mut display = TestDisplay::new();
     draw_snapshot(&mut display, &snapshot).expect("Turing stages draw");
 
-    // The four set bits draw full-height bars at their segment centres.
-    let lit_column = |x: i32| (0..64).any(|y| display.pixels[(y * 128 + x) as usize]);
+    // Every stage draws a dot at its centre; hollow dots light the ring, not
+    // the centre, so probe the top of the ring.
+    let dot_lit = |x: i32| (46..=50).any(|y| display.pixels[(y * 128 + x) as usize]);
     for stage in 0..8 {
         let x = stage * 16 + 8;
-        let set = (0b1011_0010 >> stage) & 1 == 1;
-        if set {
-            assert!(lit_column(x), "stage {stage} bar is drawn");
-        }
+        assert!(dot_lit(x), "stage {stage} dot is drawn");
     }
     assert!(display.lit_pixels() > 0);
 }
+

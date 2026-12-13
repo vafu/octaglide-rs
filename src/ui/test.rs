@@ -724,8 +724,9 @@ fn snapshot_maps_turing_register_stages() {
     assert!(!params.bit(1), "stage 1 is clear");
     assert!(params.bit(2), "stage 2 is set");
     assert!(!params.bit(8), "stages past the length read clear");
-    assert!((params.stage_level(0) - 1.0).abs() < 1e-6);
-    assert_eq!(params.stage_level(1), 0.0);
+    // Bars show the CV the loop plays at each step, not the raw bit.
+    assert!((params.stage_level(0) - 160.0 / 255.0).abs() < 1e-6);
+    assert!((params.stage_level(1) - 80.0 / 255.0).abs() < 1e-6);
     assert!(
         crate::ui::snapshot::playhead(&model, crate::core::Activity::Idle).is_none(),
         "the stage view has no playhead"
@@ -733,7 +734,7 @@ fn snapshot_maps_turing_register_stages() {
 }
 
 #[test]
-fn turing_stage_level_follows_the_window() {
+fn turing_stage_level_is_the_played_value_inside_the_window() {
     let params = crate::ui::TuringParams {
         register: 0b1010,
         length: 4,
@@ -743,8 +744,20 @@ fn turing_stage_level_follows_the_window() {
     };
     let bottom = 32.0 / 127.0;
     let top = (32.0 + 64.0) / 127.0;
-    assert!((params.stage_level(1) - top).abs() < 1e-6, "set bit sits at the top");
-    assert!((params.stage_level(0) - bottom).abs() < 1e-6, "clear bit at the bottom");
+    for stage in 0..4 {
+        let level = params.stage_level(stage);
+        assert!(
+            (bottom..=top).contains(&level),
+            "stage {stage} sits inside the window, got {level}"
+        );
+    }
+    assert_ne!(
+        params.stage_level(0),
+        params.stage_level(1),
+        "each step plays a different rotation"
+    );
+    // Rotating by the full length returns the same state.
+    assert!((params.stage_level(0) - params.stage_level(4)).abs() < 1e-6);
 }
 
 #[test]

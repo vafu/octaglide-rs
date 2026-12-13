@@ -90,13 +90,24 @@ impl TuringParams {
         stage < self.length as u32 && (self.register >> stage) & 1 != 0
     }
 
-    /// That stage's CV level, mapped through the window.
+    /// The CV the loop emits at that step, mapped through the window.
+    ///
+    /// The register shifts left each clock, so step `k` reads the register
+    /// rotated by `k`. This is the value the loop will actually play.
     pub fn stage_level(&self, stage: u32) -> f32 {
+        let length = self.length.max(1) as u32;
+        let mask = (1u32 << length) - 1;
+        let k = stage % length;
+        let rotated = if k == 0 {
+            self.register
+        } else {
+            ((self.register << k) | (self.register >> (length - k))) & mask
+        };
         let window = crate::core::LevelWindow {
             bottom: self.bottom,
             span: self.span,
         };
-        window.apply(self.bit(stage) as u8 as f32)
+        window.apply(crate::core::dac_level(rotated, self.length))
     }
 }
 

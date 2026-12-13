@@ -19,7 +19,9 @@ pub use self::clock::Clock;
 pub use self::consumers::Mutator;
 pub use self::consumers::envelope::params::{EnvelopeMode, EnvelopeParams, EnvelopeStageParams};
 pub use self::consumers::lfo::LfoParams;
-pub use self::consumers::{CONTROL_SLOTS, LaneMode, LevelWindow, SlotConsumer, TuringState};
+pub use self::consumers::{
+    CONTROL_SLOTS, LaneMode, LevelWindow, SlotConsumer, TuringState, dac_level,
+};
 pub use self::modulator::{
     Activity, Controllable, ModeAxis, Modulation, Observable, Switchable, Timed, Trigger,
 };

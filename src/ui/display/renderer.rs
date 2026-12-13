@@ -198,7 +198,7 @@ where
             .draw(display)?;
 
         let style = if params.bit(stage as u32) { fill } else { stroke };
-        Circle::new(Point::new(x - 1, dot_y - 1), 3)
+        Circle::new(Point::new(x - 2, dot_y - 2), 5)
             .into_styled(style)
             .draw(display)?;
     }

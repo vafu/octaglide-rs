@@ -27,7 +27,7 @@ pub use self::noop::Noop;
 pub use self::octave::Octave;
 pub use self::quantizer::Quantizer;
 pub use self::window::LevelWindow;
-pub use self::turing::TuringState;
+pub use self::turing::{TuringState, dac_level};
 
 /// One address per physical control: four sliders times two banks.
 pub const CONTROL_SLOTS: usize = 8;

@@ -17,7 +17,10 @@ use crate::core::{Controllable, Modulation, from_u8, to_u8};
 use super::rate::Rate;
 use super::window::LevelWindow;
 
-pub const MAX_LENGTH: u8 = 32;
+/// Longest loop tap. Mobius mode doubles the period to 32 steps.
+pub const MAX_LENGTH: u8 = 16;
+/// Shortest loop tap.
+pub const MIN_LENGTH: u8 = 2;
 const RNG_SEED: u32 = 0x9E37_79B9;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -57,6 +60,19 @@ pub struct TuringState {
     pub span: u8,
     pub bottom: u8,
     pub lock: u8,
+}
+
+/// The DAC level (0..=1) for a register state.
+///
+/// The module reads eight stages and wires the newest as the most significant
+/// bit. Our register shifts the newest bit into bit 0, so the order is
+/// reversed here. Loops shorter than eight stages keep full resolution by
+/// using their own width.
+pub fn dac_level(register: u32, length: u8) -> f32 {
+    let width = length.clamp(1, 8);
+    let raw = (register & ((1u32 << width) - 1)) as u8;
+    let word = (raw.reverse_bits() >> (8 - width)) as u32;
+    word as f32 / ((1u32 << width) - 1) as f32
 }
 
 #[derive(Debug)]
@@ -119,31 +135,12 @@ impl Turing {
         self.current
     }
 
-    /// The DAC word for the newest stages of `register`.
-    ///
-    /// The module reads eight stages and wires the newest as the most
-    /// significant bit. Our register shifts the newest bit into bit 0, so the
-    /// bit order is reversed here. Loops shorter than eight stages are an
-    /// extension; they keep full resolution by using their own width.
-    fn dac_word(&self, register: u32) -> u32 {
-        let width = self.length().min(8);
-        let raw = (register & ((1u32 << width) - 1)) as u8;
-        (raw.reverse_bits() >> (8 - width)) as u32
-    }
-
     fn level_for(&self, register: u32) -> f32 {
-        let width = self.length().min(8);
-        let full_scale = ((1u32 << width) - 1) as f32;
-        self.window.apply(self.dac_word(register) as f32 / full_scale)
+        self.window.apply(dac_level(register, self.length()))
     }
 
     fn mask(&self) -> u32 {
-        let length = self.length();
-        if length >= 32 {
-            u32::MAX
-        } else {
-            (1u32 << length) - 1
-        }
+        (1u32 << self.length()) - 1
     }
 
     /// Probability that the feedback bit is inverted.
@@ -220,7 +217,9 @@ impl Controllable for Turing {
     fn control_slot_value(&self, control: u8) -> Option<f32> {
         Some(match TuringControl::for_slot(control)? {
             TuringControl::Span => from_u8(self.window.span),
-            TuringControl::Length => self.length_index as f32 / (MAX_LENGTH - 1) as f32,
+            TuringControl::Length => {
+                (self.length() - MIN_LENGTH) as f32 / (MAX_LENGTH - MIN_LENGTH) as f32
+            }
             TuringControl::Lock => from_u8(self.lock),
             TuringControl::Speed => from_u8(self.rate.speed),
             TuringControl::Bottom => from_u8(self.window.bottom),
@@ -240,7 +239,9 @@ impl Controllable for Turing {
                 self.target = self.level_for(self.register);
             }
             TuringControl::Length => {
-                self.length_index = libm::roundf(value * (MAX_LENGTH - 1) as f32) as u8;
+                let span = (MAX_LENGTH - MIN_LENGTH) as f32;
+                self.length_index =
+                    libm::roundf(value * span) as u8 + MIN_LENGTH - 1;
                 self.register &= self.mask();
                 self.step %= self.length();
                 self.ensure_pattern();
