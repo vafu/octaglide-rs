@@ -90,6 +90,10 @@ impl Controller {
                 .consumer
                 .as_ref()
                 .is_some_and(|consumer| consumer.toggles[0]),
+            bipolar: status
+                .consumer
+                .as_ref()
+                .is_some_and(|consumer| consumer.toggles[1]),
             model,
         };
         if self.last_published != Some(display) {

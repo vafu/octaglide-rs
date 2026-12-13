@@ -191,12 +191,12 @@ impl MidiController {
                     lsb: None,
                 })
             }
-            crate::core::VoiceOutput::Control { voice, lane, value } => {
+            crate::core::VoiceOutput::Control { voice, lane, value, resolution } => {
                 // Lane output uses the same CC the lane owns as input, so the
                 // wire and the core routing table cannot drift.
                 let control = lane_cc(lane)?;
                 let channel = channel(voice)?;
-                if lane_hires() {
+                if lane_hires() || resolution == crate::core::Resolution::HighRes {
                     let value = libm::roundf(value.clamp(0.0, 1.0) * 16383.0) as u16;
                     return Some(Encoded {
                         msb: MidiMsg::ChannelVoice {

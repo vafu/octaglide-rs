@@ -182,6 +182,7 @@ mod tests {
                 voice: VoiceId(0),
                 lane: 0,
                 value,
+                resolution: crate::core::Resolution::SevenBit,
             })
             .expect("encodes");
         let msb = cache.admit_semantic(&encoded.msb);

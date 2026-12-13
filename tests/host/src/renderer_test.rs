@@ -61,6 +61,7 @@ fn passthrough_snapshot() -> DisplaySnapshot {
         minis: [crate::ui::MiniState::Empty; 4],
         pickup: 0,
         sync: false,
+        bipolar: false,
     }
 }
 
@@ -97,6 +98,7 @@ fn envelope_snapshot() -> DisplaySnapshot {
         minis: [crate::ui::MiniState::Empty; 4],
         pickup: 0,
         sync: false,
+        bipolar: false,
     }
 }
 
@@ -131,6 +133,7 @@ fn lfo_snapshot() -> DisplaySnapshot {
         minis: [crate::ui::MiniState::Empty; 4],
         pickup: 0,
         sync: false,
+        bipolar: false,
     }
 }
 
@@ -189,6 +192,7 @@ fn quantizer_snapshot_draws_its_readout() {
         minis: [crate::ui::MiniState::Empty; 4],
         pickup: 0,
         sync: false,
+        bipolar: false,
     };
     let mut display = TestDisplay::new();
     draw_snapshot(&mut display, &snapshot).expect("quantizer readout draws");
@@ -219,6 +223,7 @@ fn turing_snapshot_draws_a_staircase() {
         minis: [crate::ui::MiniState::Empty; 4],
         pickup: 0,
         sync: false,
+        bipolar: false,
     };
     let mut display = TestDisplay::new();
     draw_snapshot(&mut display, &snapshot).expect("Turing plot draws");
@@ -249,6 +254,7 @@ fn turing_draws_one_bar_and_one_dot_per_stage() {
         minis: [crate::ui::MiniState::Empty; 4],
         pickup: 0,
         sync: false,
+        bipolar: false,
     };
     let mut display = TestDisplay::new();
     draw_snapshot(&mut display, &snapshot).expect("Turing stages draw");
@@ -287,6 +293,7 @@ fn turing_hollow_dot_is_a_square() {
         minis: [crate::ui::MiniState::Empty; 4],
         pickup: 0,
         sync: false,
+        bipolar: false,
     };
     let mut display = TestDisplay::new();
     draw_snapshot(&mut display, &snapshot).expect("Turing dots draw");
@@ -331,6 +338,7 @@ fn turing_bars_start_at_the_window_floor() {
         minis: [crate::ui::MiniState::Empty; 4],
         pickup: 0,
         sync: false,
+        bipolar: false,
     };
     let mut display = TestDisplay::new();
     draw_snapshot(&mut display, &snapshot).expect("Turing stages draw");

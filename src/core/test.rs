@@ -520,7 +520,8 @@ fn passthrough_lane_reemits_on_its_output_lane() {
         &[VoiceOutput::Control {
             voice: VoiceId(0),
             lane: 0,
-            value: 0.6
+            value: 0.6,
+            resolution: super::Resolution::SevenBit,
         }]
     );
 }
@@ -553,7 +554,8 @@ fn shape_switch_recalls_the_last_lane_cc() {
         &[VoiceOutput::Control {
             voice: VoiceId(0),
             lane: 0,
-            value
+            value,
+            resolution: super::Resolution::HighRes,
         }]
     );
 
@@ -1047,6 +1049,21 @@ fn turing_lane_emits_stepped_control() {
 }
 
 #[test]
+fn zero_duration_envelope_emits_one_tick_peak() {
+    let mut envelope = Envelope::new();
+    envelope.set_control(3, 0.0); // attack duration
+    envelope.set_control(2, 0.0); // decay duration
+    envelope.start();
+    envelope.gate(true);
+
+    let peak = envelope.advance(5).expect("attack tick");
+    assert!(peak > 0.9, "zero attack should reach the peak: {peak}");
+    let close = envelope.advance(5).expect("decay tick");
+    assert!(close < 0.01, "zero decay should close on the next tick: {close}");
+    assert!(envelope.advance(5).is_none(), "cycle is finished");
+}
+
+#[test]
 fn envelope_demand_tracks_attack_time() {
     let mut lane = ModLaneConsumer::envelope(VoiceId(0), 0);
     lane.set_control(3, 1.0); // longest attack
@@ -1068,6 +1085,7 @@ fn envelope_demand_tracks_attack_time() {
 #[test]
 fn lfo_demand_tracks_rate() {
     let mut lane = ModLaneConsumer::lfo(VoiceId(0), 0);
+    lane.set_toggle(1, false); // compare at 7-bit resolution
     lane.set_control(3, 0.0); // slowest
     let slow = lane.demand();
     assert_eq!(slow.priority, 1);
@@ -1081,6 +1099,19 @@ fn lfo_demand_tracks_rate() {
         fast.interval_ms,
         slow.interval_ms
     );
+}
+
+#[test]
+fn bipolar_lanes_are_high_res_by_default() {
+    let lfo = ModLaneConsumer::lfo(VoiceId(0), 0);
+    assert_eq!(lfo.demand().resolution, super::Resolution::HighRes);
+
+    let mut envelope = ModLaneConsumer::envelope(VoiceId(0), 0);
+    assert_eq!(envelope.demand().resolution, super::Resolution::SevenBit);
+    envelope.set_toggle(1, true);
+    assert_eq!(envelope.demand().resolution, super::Resolution::HighRes);
+    envelope.set_toggle(1, false);
+    assert_eq!(envelope.demand().resolution, super::Resolution::SevenBit);
 }
 
 #[test]

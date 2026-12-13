@@ -63,6 +63,7 @@ pub enum VoiceOutput {
         voice: VoiceId,
         lane: u8,
         value: f32,
+        resolution: Resolution,
     },
 }
 

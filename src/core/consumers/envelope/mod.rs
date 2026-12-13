@@ -340,7 +340,20 @@ impl Envelope {
 
             let duration = self.stage_ms(engine);
             let elapsed = engine.stage_elapsed.saturating_add(remaining);
-            if duration == 0 || elapsed >= duration {
+            if duration == 0 {
+                // A zero-duration stage still needs one sample, otherwise a
+                // 0-attack/0-decay envelope completes before the peak is ever
+                // emitted. Advance exactly one stage per tick in this case.
+                let level = self.ramp(engine, 1.0);
+                let mut engine = self.engine.take()?;
+                let more = self.advance_stage(&mut engine);
+                self.engine = Some(engine);
+                if !more {
+                    self.finish();
+                }
+                return Some(level);
+            }
+            if elapsed >= duration {
                 let level = self.ramp(engine, 1.0);
                 remaining = elapsed.saturating_sub(duration);
                 let mut engine = self.engine.take()?;

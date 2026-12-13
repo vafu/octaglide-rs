@@ -147,6 +147,8 @@ pub struct ModLaneConsumer {
     pub input_cc: u8,
     /// The last value received on `input_cc`, kept for shape recall.
     pub last_input: Option<f32>,
+    /// Whether this lane is bipolar, which selects 14-bit output.
+    bipolar: bool,
     /// Last level emitted on the wire, for change detection.
     last_emitted: Option<f32>,
     /// Milliseconds since the last emission, for rate limiting.
@@ -192,6 +194,7 @@ impl ModLaneConsumer {
             gate_open: false,
             input_cc: Self::owned_ccs_for(lane)[0],
             last_input: None,
+            bipolar: matches!(mode, LaneMode::Lfo | LaneMode::Turing),
             last_emitted: None,
             sync: false,
         };
@@ -201,9 +204,18 @@ impl ModLaneConsumer {
         consumer
     }
 
+    /// Wire resolution for this lane: bipolar modulation is 14-bit.
+    fn resolution(&self) -> crate::core::Resolution {
+        if self.bipolar {
+            crate::core::Resolution::HighRes
+        } else {
+            crate::core::Resolution::SevenBit
+        }
+    }
+
     /// Predicted wire demand for this lane at the current shape settings.
     pub fn demand(&self) -> crate::core::LaneDemand {
-        let resolution = crate::core::Resolution::SevenBit;
+        let resolution = self.resolution();
         let priority = match self.mode {
             LaneMode::Ad | LaneMode::Ar | LaneMode::Adsr => 3,
             LaneMode::Passthrough => 2,
@@ -303,6 +315,7 @@ impl ModLaneConsumer {
                 voice: self.voice,
                 lane: self.lane,
                 value: value.clamp(0.0, 1.0),
+                resolution: self.resolution(),
             })
             .ok();
         } else {
@@ -376,6 +389,7 @@ impl Timed for ModLaneConsumer {
                                 voice: self.voice,
                                 lane: self.lane,
                                 value: 0.0,
+                                resolution: self.resolution(),
                             })
                             .is_err()
                         {
@@ -402,6 +416,7 @@ impl Timed for ModLaneConsumer {
                 voice: self.voice,
                 lane: self.lane,
                 value: level,
+                resolution: self.resolution(),
             })
             .is_err()
         {
@@ -422,13 +437,21 @@ impl Observable for ModLaneConsumer {
 
 impl Controllable for ModLaneConsumer {
     fn toggle(&self, index: u8) -> bool {
-        index == 0 && self.sync
+        match index {
+            0 => self.sync,
+            1 => self.bipolar,
+            _ => false,
+        }
     }
 
     fn set_toggle(&mut self, index: u8, on: bool) {
-        if index == 0 {
-            self.sync = on;
-            self.shape_mut().set_sync(on);
+        match index {
+            0 => {
+                self.sync = on;
+                self.shape_mut().set_sync(on);
+            }
+            1 => self.bipolar = on,
+            _ => {}
         }
     }
 

@@ -145,9 +145,10 @@ impl Core {
                 voice.advance(delta_ms)
             };
             for msg in outputs {
-                if let VoiceOutput::Control { voice, lane, value } = msg {
+                if let VoiceOutput::Control { voice, lane, value, resolution } = msg {
                     if let Some(mut demand) = self.voice(voice).and_then(|v| v.lane_demand(lane)) {
                         demand.value = value;
+                        demand.resolution = resolution;
                         self.scheduler.offer(demand);
                     }
                 } else if immediate.push(msg).is_err() {
@@ -161,6 +162,7 @@ impl Core {
                 voice: demand.voice,
                 lane: demand.lane,
                 value: demand.value,
+                resolution: demand.resolution,
             }))
             .await;
         }

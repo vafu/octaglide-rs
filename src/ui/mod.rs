@@ -17,7 +17,9 @@ pub use encoder::EncoderDecoder;
 pub(crate) use envelope_plot::{envelope_plot_level, lfo_plot_level};
 pub use section::Section;
 pub use selection::Selection;
-pub use widgets::{BarCell, ContextGlyph, GlobalGlyph, MiniState, draw_bar, draw_glyph_strip};
+pub use widgets::{
+    BarCell, ContextGlyph, GlobalGlyph, MiniState, PolarityGlyph, draw_bar, draw_glyph_strip,
+};
 
 #[cfg(test)]
 mod test;
@@ -179,4 +181,6 @@ pub struct DisplaySnapshot {
     pub pickup: u8,
     /// Whether the selected consumer has clock sync enabled.
     pub sync: bool,
+    /// Whether the selected lane outputs bipolar CV (and therefore hi-res).
+    pub bipolar: bool,
 }

@@ -10,7 +10,8 @@ use embedded_graphics::{
 
 use crate::core::LABELS;
 use crate::ui::{
-    BarCell, ContextGlyph, DisplaySnapshot, GlobalGlyph, MiniState, ShapeUi, UiModel, VOICE_NAMES,
+    BarCell, ContextGlyph, DisplaySnapshot, GlobalGlyph, MiniState, PolarityGlyph, ShapeUi, UiModel,
+    VOICE_NAMES,
     draw_bar, draw_glyph_strip,
 };
 
@@ -42,6 +43,7 @@ where
             GlobalGlyph::None
         },
         context_glyph(snapshot),
+        polarity_glyph(snapshot),
         snapshot.sync,
     )?;
 
@@ -58,6 +60,17 @@ fn mode_label(snapshot: &DisplaySnapshot) -> &'static str {
         Some(UiModel::Octave(_)) => "Octave",
         Some(UiModel::Glider(_)) => "Glide",
         None => "",
+    }
+}
+
+fn polarity_glyph(snapshot: &DisplaySnapshot) -> PolarityGlyph {
+    if !matches!(snapshot.model, Some(UiModel::ModTrigger(_))) {
+        return PolarityGlyph::None;
+    }
+    if snapshot.bipolar {
+        PolarityGlyph::Bipolar
+    } else {
+        PolarityGlyph::Unipolar
     }
 }
 
