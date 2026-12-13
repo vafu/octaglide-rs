@@ -99,7 +99,6 @@ fn publish_reports_the_three_selection_axes() {
     let (mut ui, mut reader) = controller_with_reader();
     ui.publish(status(None));
     let display = reader.try_read().expect("publishes");
-    assert_eq!(display.track, 0);
     assert_eq!(display.voice, 0);
     assert_eq!(display.section, Section::Modulation);
     assert_eq!(display.lane, 0);

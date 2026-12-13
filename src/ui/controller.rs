@@ -10,13 +10,6 @@ use super::selection::LANES_PER_SECTION;
 use super::snapshot::{model, playhead};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Track {
-    pub idx: u8,
-    pub voices: [VoiceId; MAX_VOICES],
-    pub count: u8,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum UiEvent {
     Slider { index: u8, value: u16 },
     Encoder { increment: bool },
@@ -27,7 +20,6 @@ pub enum UiEvent {
 
 pub struct Controller {
     writer: UiWriter,
-    tracks: [Track; MAX_VOICES],
     selected: Selection,
     encoder_held: bool,
     /// Shift is held, for gestures that use it as a modifier.
@@ -45,19 +37,8 @@ pub struct Controller {
 
 impl Controller {
     pub fn new(writer: UiWriter) -> Self {
-        let mut tracks = [Track {
-            idx: 0,
-            voices: [VoiceId(0); MAX_VOICES],
-            count: 0,
-        }; MAX_VOICES];
-        for (index, track) in tracks.iter_mut().enumerate() {
-            track.idx = index as u8;
-            track.voices[0] = VoiceId(index as u8);
-            track.count = 1;
-        }
         Self {
             writer,
-            tracks,
             selected: Selection::default(),
             encoder_held: false,
             shift_held: false,
@@ -82,14 +63,8 @@ impl Controller {
 
 
     pub fn publish(&mut self, status: Status) {
-        let track = self
-            .tracks
-            .iter()
-            .find(|track| track.voices[..track.count as usize].contains(&self.selected.voice))
-            .map_or(0, |track| track.idx);
         let model = status.consumer.as_ref().and_then(model);
         let display = DisplaySnapshot {
-            track,
             voice: self.selected.voice.0,
             section: self.selected.section,
             lane: self.selected.lane,
@@ -222,11 +197,7 @@ impl Controller {
                     self.armed_buttons &= !mask;
                     self.lane_buttons &= !mask;
                     if armed && self.encoder_held {
-                        if let Some(track) = self.tracks.get(index as usize)
-                            && let Some(&voice) = track.voices[..track.count as usize].first()
-                        {
-                            self.select_voice(voice);
-                        }
+                        self.select_voice(VoiceId(index));
                     } else if lane && !captured && !self.encoder_held {
                         self.select_lane(index);
                     }

@@ -51,7 +51,6 @@ impl DrawTarget for TestDisplay {
 
 fn passthrough_snapshot() -> DisplaySnapshot {
     DisplaySnapshot {
-        track: 0,
         voice: 0,
         section: crate::ui::Section::Modulation,
         lane: 2,
@@ -64,7 +63,6 @@ fn passthrough_snapshot() -> DisplaySnapshot {
 
 fn envelope_snapshot() -> DisplaySnapshot {
     DisplaySnapshot {
-        track: 0,
         voice: 0,
         section: crate::ui::Section::Modulation,
         lane: 2,
@@ -111,7 +109,6 @@ fn envelope_snapshot_draws_the_plot() {
 
 fn lfo_snapshot() -> DisplaySnapshot {
     DisplaySnapshot {
-        track: 0,
         voice: 0,
         section: crate::ui::Section::Modulation,
         lane: 2,
@@ -164,7 +161,6 @@ fn out_of_bounds_drawing_is_ignored() {
 #[test]
 fn quantizer_snapshot_draws_its_readout() {
     let snapshot = DisplaySnapshot {
-        track: 0,
         voice: 0,
         section: crate::ui::Section::Sequencing,
         lane: 0,
@@ -188,7 +184,6 @@ fn quantizer_snapshot_draws_its_readout() {
 #[test]
 fn turing_snapshot_draws_a_staircase() {
     let snapshot = DisplaySnapshot {
-        track: 0,
         voice: 0,
         section: crate::ui::Section::Modulation,
         lane: 0,
@@ -215,7 +210,6 @@ fn turing_snapshot_draws_a_staircase() {
 #[test]
 fn turing_draws_one_bar_and_one_dot_per_stage() {
     let snapshot = DisplaySnapshot {
-        track: 0,
         voice: 0,
         section: crate::ui::Section::Modulation,
         lane: 0,
@@ -250,7 +244,6 @@ fn turing_draws_one_bar_and_one_dot_per_stage() {
 #[test]
 fn turing_hollow_dot_is_a_square() {
     let snapshot = DisplaySnapshot {
-        track: 0,
         voice: 0,
         section: crate::ui::Section::Modulation,
         lane: 0,
@@ -292,7 +285,6 @@ fn turing_bars_start_at_the_window_floor() {
     // A bottom offset must lift the whole staircase: a clear bit draws no bar
     // below the floor, not one down to the panel edge.
     let snapshot = DisplaySnapshot {
-        track: 0,
         voice: 0,
         section: crate::ui::Section::Modulation,
         lane: 0,

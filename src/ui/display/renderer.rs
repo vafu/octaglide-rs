@@ -347,8 +347,7 @@ where
     let mut heading = heapless::String::<32>::new();
     let _ = write!(
         heading,
-        "T{} V{} {}{}",
-        snapshot.track + 1,
+        "V{} {}{}",
         snapshot.voice + 1,
         snapshot.section.label(),
         snapshot.lane + 1,

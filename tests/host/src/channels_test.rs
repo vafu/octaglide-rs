@@ -31,7 +31,6 @@ fn signal_round_trips_a_snapshot() {
     let storage: &'static mut RuntimeStorage = Box::leak(Box::new(RuntimeStorage::new()));
     let mut handles = storage.split();
     let snapshot = crate::ui::DisplaySnapshot {
-        track: 2,
         voice: 0,
         section: crate::ui::Section::Modulation,
         lane: 2,

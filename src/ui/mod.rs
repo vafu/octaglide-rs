@@ -157,7 +157,6 @@ pub struct Playhead {
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct DisplaySnapshot {
-    pub track: u8,
     pub voice: u8,
     pub section: Section,
     pub lane: u8,
