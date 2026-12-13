@@ -44,6 +44,40 @@ fn controller_with_reader() -> (
     (ui, reader)
 }
 
+fn press(ui: &mut Controller, index: u8) {
+    let _ = ui.handle(
+        UiEvent::Button {
+            index,
+            pressed: true,
+        },
+        None,
+    );
+}
+
+fn release(ui: &mut Controller, index: u8) {
+    let _ = ui.handle(
+        UiEvent::Button {
+            index,
+            pressed: false,
+        },
+        None,
+    );
+}
+
+fn shift(ui: &mut Controller, pressed: bool) {
+    let _ = ui.handle(
+        UiEvent::Button {
+            index: crate::ui::SHIFT_BUTTON_INDEX,
+            pressed,
+        },
+        None,
+    );
+}
+
+fn encoder(ui: &mut Controller, pressed: bool) {
+    let _ = ui.handle(UiEvent::EncoderClick { pressed }, None);
+}
+
 #[test]
 fn default_selection_opens_on_mod1() {
     let ui = controller();
@@ -105,42 +139,17 @@ fn publish_reports_the_three_selection_axes() {
 }
 
 #[test]
-fn encoder_hold_and_button_release_switches_only_the_voice() {
+fn shift_and_button_selects_voice() {
     let mut ui = controller();
-    // Start on MOD3 so the assertion can tell a preserved lane from the old
-    // hardcoded reset.
-    ui.handle(
-        UiEvent::Button {
-            index: 2,
-            pressed: true,
-        },
-        None,
-    );
-    ui.handle(
-        UiEvent::Button {
-            index: 2,
-            pressed: false,
-        },
-        None,
-    );
+    // Start on MOD3 so the assertion can tell a preserved lane from a reset.
+    press(&mut ui, 2);
+    release(&mut ui, 2);
     assert_eq!(ui.selected().lane, 2);
 
-    ui.handle(UiEvent::EncoderClick { pressed: true }, None);
-    ui.handle(
-        UiEvent::Button {
-            index: 1,
-            pressed: true,
-        },
-        None,
-    );
-    assert_eq!(ui.selected().voice, VoiceId(0));
-    ui.handle(
-        UiEvent::Button {
-            index: 1,
-            pressed: false,
-        },
-        None,
-    );
+    shift(&mut ui, true);
+    press(&mut ui, 1);
+    release(&mut ui, 1);
+    shift(&mut ui, false);
 
     assert_eq!(
         ui.selected(),
@@ -154,66 +163,35 @@ fn encoder_hold_and_button_release_switches_only_the_voice() {
 
 #[test]
 fn each_axis_changes_independently() {
-    // Start from a non-default selection so a reset is visible: V2, MOD lane 2.
     let mut ui = controller();
-    ui.handle(UiEvent::EncoderClick { pressed: true }, None);
-    ui.handle(
-        UiEvent::Button {
-            index: 1,
-            pressed: true,
-        },
-        None,
-    );
-    ui.handle(
-        UiEvent::Button {
-            index: 1,
-            pressed: false,
-        },
-        None,
-    );
-    ui.handle(UiEvent::EncoderClick { pressed: false }, None);
-    assert_eq!(ui.selected().voice, VoiceId(1));
-    assert_eq!(ui.selected().section, Section::Modulation);
 
-    // Move to RSV lane 3.
-    ui.handle(UiEvent::EncoderClick { pressed: true }, None);
-    ui.handle(UiEvent::EncoderClick { pressed: false }, None);
+    // Voice: shift + lane button.
+    shift(&mut ui, true);
+    press(&mut ui, 1);
+    release(&mut ui, 1);
+    shift(&mut ui, false);
+    assert_eq!(ui.selected().voice, VoiceId(1));
+
+    // Section: encoder + shift + lane button.
+    encoder(&mut ui, true);
+    shift(&mut ui, true);
+    press(&mut ui, 3);
+    release(&mut ui, 3);
+    shift(&mut ui, false);
+    encoder(&mut ui, false);
     assert_eq!(ui.selected().section, Section::Reserved);
-    ui.handle(
-        UiEvent::Button {
-            index: 2,
-            pressed: true,
-        },
-        None,
-    );
-    ui.handle(
-        UiEvent::Button {
-            index: 2,
-            pressed: false,
-        },
-        None,
-    );
+
+    // Lane: plain lane button.
+    press(&mut ui, 2);
+    release(&mut ui, 2);
     let before = ui.selected();
-    assert_eq!(before.section, Section::Reserved);
     assert_eq!(before.lane, 2);
 
-    // Voice: only the voice moves.
-    ui.handle(UiEvent::EncoderClick { pressed: true }, None);
-    ui.handle(
-        UiEvent::Button {
-            index: 0,
-            pressed: true,
-        },
-        None,
-    );
-    ui.handle(
-        UiEvent::Button {
-            index: 0,
-            pressed: false,
-        },
-        None,
-    );
-    ui.handle(UiEvent::EncoderClick { pressed: false }, None);
+    // Voice moves alone.
+    shift(&mut ui, true);
+    press(&mut ui, 0);
+    release(&mut ui, 0);
+    shift(&mut ui, false);
     assert_eq!(ui.selected().voice, VoiceId(0));
     assert_eq!(
         ui.selected().section,
@@ -226,37 +204,29 @@ fn each_axis_changes_independently() {
         "voice switch moved the lane"
     );
 
-    // Section: only the section moves; the lane index is preserved.
-    ui.handle(UiEvent::EncoderClick { pressed: true }, None);
-    ui.handle(UiEvent::EncoderClick { pressed: false }, None);
-    assert_eq!(ui.selected().section, Section::Sequencing);
+    // Section moves alone.
+    encoder(&mut ui, true);
+    shift(&mut ui, true);
+    press(&mut ui, 1);
+    release(&mut ui, 1);
+    shift(&mut ui, false);
+    encoder(&mut ui, false);
+    assert_eq!(ui.selected().section, Section::Voicing);
     assert_eq!(
         ui.selected().lane,
         before.lane,
-        "section cycle moved the lane"
+        "section switch moved the lane"
     );
     assert_eq!(
         ui.selected().voice,
         VoiceId(0),
-        "section cycle moved the voice"
+        "section switch moved the voice"
     );
 
-    // Lane: only the lane moves.
+    // Lane moves alone.
     let section = ui.selected().section;
-    ui.handle(
-        UiEvent::Button {
-            index: 3,
-            pressed: true,
-        },
-        None,
-    );
-    ui.handle(
-        UiEvent::Button {
-            index: 3,
-            pressed: false,
-        },
-        None,
-    );
+    press(&mut ui, 3);
+    release(&mut ui, 3);
     assert_eq!(ui.selected().lane, 3);
     assert_eq!(
         ui.selected().section,
@@ -300,21 +270,10 @@ fn lane_button_without_modifier_selects_lane() {
 #[test]
 fn slider_after_voice_selection_targets_the_new_voice() {
     let mut ui = controller();
-    let _ = ui.handle(UiEvent::EncoderClick { pressed: true }, None);
-    let _ = ui.handle(
-        UiEvent::Button {
-            index: 1,
-            pressed: true,
-        },
-        None,
-    );
-    let _ = ui.handle(
-        UiEvent::Button {
-            index: 1,
-            pressed: false,
-        },
-        None,
-    );
+    shift(&mut ui, true);
+    press(&mut ui, 1);
+    release(&mut ui, 1);
+    shift(&mut ui, false);
     assert_eq!(ui.selected().voice, VoiceId(1));
 
     let updates = ui.handle(
@@ -337,7 +296,8 @@ fn slider_after_voice_selection_targets_the_new_voice() {
 #[test]
 fn encoder_wraps_the_mode_index_in_the_ui() {
     let mut ui = controller();
-    // Mode 2 of 3, incrementing wraps to 0.
+    // Modes live on the Main axis, reached by holding the encoder.
+    encoder(&mut ui, true);
     let at_last = snapshot_with_mode(2, 3);
     let updates = ui.handle(UiEvent::Encoder { increment: true }, Some(at_last));
     assert!(matches!(
@@ -350,7 +310,6 @@ fn encoder_wraps_the_mode_index_in_the_ui() {
         })
     ));
 
-    // Mode 0, decrementing wraps to the last index.
     let at_first = snapshot_with_mode(0, 3);
     let updates = ui.handle(UiEvent::Encoder { increment: false }, Some(at_first));
     assert!(matches!(
@@ -361,6 +320,7 @@ fn encoder_wraps_the_mode_index_in_the_ui() {
             ..
         })
     ));
+    encoder(&mut ui, false);
 }
 
 #[test]
@@ -402,7 +362,7 @@ fn slider_pickup_uses_previous_physical_position() {
 #[test]
 fn alternate_slider_bank_addresses_the_second_bank() {
     let mut ui = controller();
-    let _ = ui.handle(UiEvent::EncoderClick { pressed: true }, None);
+    shift(&mut ui, true);
     let target = snapshot([None, None, None, None, None, None, Some(0.5), Some(0.5)]);
 
     // Slider 2 and 3 in the alternate bank are addresses 6 and 7.
@@ -428,6 +388,7 @@ fn alternate_slider_bank_addresses_the_second_bank() {
         alias.first(),
         Some(crate::core::Input::ControlUpdate { control: 5, .. })
     ));
+    shift(&mut ui, false);
 }
 
 #[test]
@@ -459,71 +420,35 @@ fn envelope_mode_indices_round_trip() {
 }
 
 #[test]
-fn idle_encoder_click_cycles_sections() {
+fn encoder_click_alone_changes_nothing() {
     let mut ui = controller();
-    assert_eq!(ui.selected().section, Section::Modulation);
-    ui.handle(UiEvent::EncoderClick { pressed: true }, None);
-    ui.handle(UiEvent::EncoderClick { pressed: false }, None);
-    assert_eq!(ui.selected().section, Section::Reserved);
-    ui.handle(UiEvent::EncoderClick { pressed: true }, None);
-    ui.handle(UiEvent::EncoderClick { pressed: false }, None);
-    assert_eq!(ui.selected().section, Section::Sequencing);
-}
-
-#[test]
-fn chorded_encoder_click_does_not_cycle_sections() {
-    let mut ui = controller();
-    let before = ui.selected().section;
-    ui.handle(UiEvent::EncoderClick { pressed: true }, None);
-    ui.handle(
-        UiEvent::Button {
-            index: 0,
-            pressed: true,
-        },
-        None,
-    );
-    ui.handle(
-        UiEvent::Button {
-            index: 0,
-            pressed: false,
-        },
-        None,
-    );
-    ui.handle(UiEvent::EncoderClick { pressed: false }, None);
-    assert_eq!(ui.selected().section, before, "a chord must not cycle");
+    let before = ui.selected();
+    encoder(&mut ui, true);
+    encoder(&mut ui, false);
+    assert_eq!(ui.selected(), before, "the click is only a modifier");
 }
 
 #[test]
 fn slot_button_selects_within_current_section() {
     let mut ui = controller();
-    ui.handle(UiEvent::EncoderClick { pressed: true }, None);
-    ui.handle(UiEvent::EncoderClick { pressed: false }, None);
+    // Move to the voicing section, then pick a lane inside it.
+    encoder(&mut ui, true);
+    shift(&mut ui, true);
+    press(&mut ui, 1);
+    release(&mut ui, 1);
+    shift(&mut ui, false);
+    encoder(&mut ui, false);
     let section = ui.selected().section;
-    ui.handle(
-        UiEvent::Button {
-            index: 2,
-            pressed: true,
-        },
-        None,
-    );
-    ui.handle(
-        UiEvent::Button {
-            index: 2,
-            pressed: false,
-        },
-        None,
-    );
+    press(&mut ui, 2);
+    release(&mut ui, 2);
     assert_eq!(ui.selected().lane, 2);
     assert_eq!(ui.selected().section, section);
 }
 
 #[test]
-fn encoder_held_targets_the_secondary_axis() {
+fn plain_turn_targets_the_trigger_axis() {
     let mut ui = controller();
-    // Hold the encoder (Shift), then turn: secondary axis.
-    ui.handle(UiEvent::EncoderClick { pressed: true }, None);
     let mut snap = snapshot_with_mode(0, 4);
-    snap.modes[1] = 0;
     snap.mode_counts[1] = 3;
     let updates = ui.handle(UiEvent::Encoder { increment: true }, Some(snap));
     assert!(matches!(
@@ -537,32 +462,32 @@ fn encoder_held_targets_the_secondary_axis() {
 }
 
 #[test]
-fn secondary_turn_does_not_cycle_section_on_release() {
+fn held_encoder_targets_the_mode_axis() {
     let mut ui = controller();
-    // Hold encoder, turn (secondary), release: section must be unchanged.
-    ui.handle(UiEvent::EncoderClick { pressed: true }, None);
+    encoder(&mut ui, true);
     let mut snap = snapshot_with_mode(0, 4);
     snap.mode_counts[1] = 3;
-    ui.handle(UiEvent::Encoder { increment: true }, Some(snap));
-    ui.handle(UiEvent::EncoderClick { pressed: false }, None);
-    assert_eq!(ui.selected().section, Section::Modulation);
+    let updates = ui.handle(UiEvent::Encoder { increment: true }, Some(snap));
+    assert!(matches!(
+        updates.first(),
+        Some(crate::core::Input::ModeSet {
+            axis: crate::core::ModeAxis::Main,
+            ..
+        })
+    ));
+    encoder(&mut ui, false);
 }
 
 #[test]
-fn slider_move_while_held_does_not_cycle_section_on_release() {
+fn shift_and_turn_is_ignored() {
     let mut ui = controller();
-    ui.handle(UiEvent::EncoderClick { pressed: true }, None);
-    // Move a slider while the modifier is held (alternate bank).
-    let snap = snapshot([None; 8]);
-    ui.handle(
-        UiEvent::Slider {
-            index: 0,
-            value: u16::MAX,
-        },
-        Some(snap),
+    shift(&mut ui, true);
+    let updates = ui.handle(
+        UiEvent::Encoder { increment: true },
+        Some(snapshot_with_mode(0, 4)),
     );
-    ui.handle(UiEvent::EncoderClick { pressed: false }, None);
-    assert_eq!(ui.selected().section, Section::Modulation);
+    assert!(updates.is_empty(), "shift plus rotation is unassigned");
+    shift(&mut ui, false);
 }
 
 #[test]

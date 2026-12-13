@@ -24,11 +24,10 @@ pub struct Controller {
     encoder_held: bool,
     /// Shift is held, for gestures that use it as a modifier.
     shift_held: bool,
-    /// True when the current encoder hold was used for something else.
-    encoder_used: bool,
-    captured_buttons: u8,
-    armed_buttons: u8,
-    lane_buttons: u8,
+    /// Modifiers held when each lane button went down: bit0 encoder, bit1
+    /// shift. The chord is decided at press, so releasing a modifier first
+    /// does not cancel it.
+    pressed_with: [u8; 4],
     sliders: [Option<u16>; 4],
     picked_up: [[bool; 2]; 4],
     usb_connected: bool,
@@ -42,10 +41,7 @@ impl Controller {
             selected: Selection::default(),
             encoder_held: false,
             shift_held: false,
-            encoder_used: false,
-            captured_buttons: 0,
-            armed_buttons: 0,
-            lane_buttons: 0,
+            pressed_with: [0; 4],
             sliders: [None; 4],
             picked_up: [[false; 2]; 4],
             usb_connected: false,
@@ -92,13 +88,8 @@ impl Controller {
                 let Some(slot_index) = (index as usize).checked_sub(0).filter(|i| *i < 4) else {
                     return updates;
                 };
-                let alternate = self.encoder_held;
-                // Moving a slider while the encoder is held edits the
-                // alternate bank; releasing the encoder must not also cycle
-                // sections.
-                if self.encoder_held {
-                    self.encoder_used = true;
-                }
+                // The alternate bank is reached by holding shift.
+                let alternate = self.shift_held;
                 let control = slider_address(slot_index, alternate);
                 let target = snapshot.as_ref().and_then(|snapshot| {
                     snapshot.controls.get(control as usize).copied().flatten()
@@ -122,22 +113,22 @@ impl Controller {
                     .ok();
             }
             UiEvent::Encoder { increment } => {
+                // Shift plus rotation is unassigned for now.
+                if self.shift_held {
+                    return updates;
+                }
                 // Wrapping is a UI concern: core only ever receives an
-                // absolute mode index.
+                // absolute mode index. A plain turn styles the trigger; a
+                // turn while the encoder is held picks the mode.
                 let axis = if self.encoder_held {
-                    ModeAxis::Secondary
-                } else {
                     ModeAxis::Main
+                } else {
+                    ModeAxis::Secondary
                 };
                 let index = match axis {
                     ModeAxis::Main => 0,
                     ModeAxis::Secondary => 1,
                 };
-                // A turn while the encoder is held was used for the secondary
-                // axis, so releasing the encoder must not also cycle sections.
-                if self.encoder_held {
-                    self.encoder_used = true;
-                }
                 let count = snapshot
                     .as_ref()
                     .map_or(0, |snapshot| snapshot.mode_counts[index]);
@@ -161,17 +152,8 @@ impl Controller {
                 }
             }
             UiEvent::EncoderClick { pressed } => {
-                if pressed {
-                    self.encoder_held = true;
-                    self.encoder_used = false;
-                    self.lane_buttons = 0;
-                } else {
-                    self.encoder_held = false;
-                    self.armed_buttons = 0;
-                    if !self.encoder_used {
-                        self.cycle_section();
-                    }
-                }
+                // Clicking alone does nothing; it is only a modifier.
+                self.encoder_held = pressed;
             }
             UiEvent::Button {
                 index: crate::ui::SHIFT_BUTTON_INDEX,
@@ -180,26 +162,19 @@ impl Controller {
                 self.shift_held = pressed;
             }
             UiEvent::Button { index, pressed } if index < 4 => {
-                let mask = 1 << index;
+                let slot = index as usize;
                 if pressed {
-                    if self.encoder_held {
-                        self.captured_buttons |= mask;
-                        self.armed_buttons |= mask;
-                        self.encoder_used = true;
-                    } else {
-                        self.lane_buttons |= mask;
-                    }
+                    let modifiers =
+                        self.encoder_held as u8 | ((self.shift_held as u8) << 1);
+                    self.pressed_with[slot] = modifiers;
                 } else {
-                    let captured = self.captured_buttons & mask != 0;
-                    let armed = self.armed_buttons & mask != 0;
-                    let lane = self.lane_buttons & mask != 0;
-                    self.captured_buttons &= !mask;
-                    self.armed_buttons &= !mask;
-                    self.lane_buttons &= !mask;
-                    if armed && self.encoder_held {
-                        self.select_voice(VoiceId(index));
-                    } else if lane && !captured && !self.encoder_held {
-                        self.select_lane(index);
+                    let modifiers = core::mem::take(&mut self.pressed_with[slot]);
+                    match modifiers {
+                        // Encoder + button is unassigned for now.
+                        0b01 => {}
+                        0b10 => self.select_voice(VoiceId(index)),
+                        0b11 => self.select_section(Section::from_index(index)),
+                        _ => self.select_lane(index),
                     }
                 }
             }
@@ -209,10 +184,6 @@ impl Controller {
             _ => {}
         }
         updates
-    }
-
-    fn cycle_section(&mut self) {
-        self.select_section(self.selected.section.next());
     }
 
     /// One mutator per selection axis.
