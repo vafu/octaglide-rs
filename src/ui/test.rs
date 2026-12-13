@@ -744,3 +744,45 @@ fn turing_plot_puts_the_newest_sample_on_the_left() {
     assert!((shape.level_at(80) - 64.0 / 127.0).abs() < 1e-6);
     assert!((crate::ui::ShapeUi::Passthrough.level_at(0) - 0.5).abs() < 1e-6);
 }
+
+fn quantizer_snapshot() -> crate::core::ConsumerSnapshot {
+    let mut snap = snapshot([Some(0.0); 8]);
+    snap.kind = crate::core::Kind::Quantizer;
+    snap
+}
+
+#[test]
+fn quantizer_sliders_apply_without_pickup() {
+    let mut ui = controller();
+    // MOD -> RSV -> SEQ
+    for _ in 0..2 {
+        ui.handle(UiEvent::EncoderClick { pressed: true }, None);
+        ui.handle(UiEvent::EncoderClick { pressed: false }, None);
+    }
+    assert_eq!(ui.selected().section, Section::Sequencing);
+
+    let snap = quantizer_snapshot();
+
+    // Slider 2 (index 2) -> scale address 2, even though the stored value is 0.
+    let scale = ui.handle(UiEvent::Slider { index: 2, value: u16::MAX / 2 }, Some(snap));
+    assert!(matches!(
+        scale.first(),
+        Some(crate::core::Input::ControlUpdate { control: 2, .. })
+    ));
+
+    // Slider 1 (index 3) -> root address 3.
+    let root = ui.handle(UiEvent::Slider { index: 3, value: u16::MAX / 2 }, Some(snap));
+    assert!(matches!(
+        root.first(),
+        Some(crate::core::Input::ControlUpdate { control: 3, .. })
+    ));
+
+    // Alt slider 2 -> bank address 6.
+    ui.handle(UiEvent::EncoderClick { pressed: true }, Some(snap));
+    let bank = ui.handle(UiEvent::Slider { index: 2, value: 0 }, Some(snap));
+    ui.handle(UiEvent::EncoderClick { pressed: false }, Some(snap));
+    assert!(matches!(
+        bank.first(),
+        Some(crate::core::Input::ControlUpdate { control: 6, .. })
+    ));
+}

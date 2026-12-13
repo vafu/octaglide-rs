@@ -1,7 +1,7 @@
 use heapless::Vec;
 
 use crate::{
-    core::{ConsumerSnapshot, Input, MAX_VOICES, ModeAxis, Status, VoiceId},
+    core::{ConsumerSnapshot, Input, Kind, MAX_VOICES, ModeAxis, Status, VoiceId},
     ui::{DisplaySnapshot, Selection, UiWriter},
 };
 
@@ -124,7 +124,13 @@ impl Controller {
                 let target = snapshot.as_ref().and_then(|snapshot| {
                     snapshot.controls.get(control as usize).copied().flatten()
                 });
-                if !self.accept_slider(slot_index, alternate, value, target) {
+                // Discrete selectors (the quantizer's root/scale/bank) jump to
+                // the slider position; pickup only makes sense for continuous
+                // parameters, where it prevents a jump.
+                let bypass_pickup = snapshot
+                    .as_ref()
+                    .is_some_and(|snapshot| matches!(snapshot.kind, Kind::Quantizer));
+                if !self.accept_slider(slot_index, alternate, value, target, bypass_pickup) {
                     return updates;
                 }
                 updates
@@ -272,10 +278,11 @@ impl Controller {
         alternate: bool,
         value: u16,
         target: Option<f32>,
+        bypass: bool,
     ) -> bool {
         let bank = alternate as usize;
         let previous = self.sliders[index].replace(value);
-        if (alternate && index != 1) || target.is_none() {
+        if bypass || (alternate && index != 1) || target.is_none() {
             self.picked_up[index][bank] = true;
             return true;
         }
