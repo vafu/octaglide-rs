@@ -8,8 +8,9 @@
 //! * lock mid  → about half the bits invert, the loop never repeats
 //! * lock min  → every bit inverts, the loop becomes a Mobius loop
 //!
-//! The output is the low 8 bits of the register, like the original's 8-bit
-//! DAC, mapped through a bottom/span window and smoothed between steps.
+//! The output is an 8-bit DAC reading the newest stages, with the newest bit
+//! as the most significant one (matching the module's expansion pinout). It
+//! is mapped through a bottom/span window and smoothed between steps.
 
 use crate::core::{Controllable, Modulation, from_u8, to_u8};
 
@@ -131,8 +132,22 @@ impl Turing {
         self.current
     }
 
+    /// The DAC word for the newest stages of `register`.
+    ///
+    /// The module reads eight stages and wires the newest as the most
+    /// significant bit. Our register shifts the newest bit into bit 0, so the
+    /// bit order is reversed here. Loops shorter than eight stages are an
+    /// extension; they keep full resolution by using their own width.
+    fn dac_word(&self, register: u32) -> u32 {
+        let width = self.length().min(8);
+        let raw = (register & ((1u32 << width) - 1)) as u8;
+        (raw.reverse_bits() >> (8 - width)) as u32
+    }
+
     fn level_for(&self, register: u32) -> f32 {
-        self.window.apply((register & 0xFF) as f32 / 255.0)
+        let width = self.length().min(8);
+        let full_scale = ((1u32 << width) - 1) as f32;
+        self.window.apply(self.dac_word(register) as f32 / full_scale)
     }
 
     fn mask(&self) -> u32 {
@@ -146,11 +161,10 @@ impl Turing {
 
     /// Probability that the feedback bit is inverted.
     ///
-    /// Matching the module's panel: max lock = 0, noon ~0.5, min = 1.
+    /// The panel is linear: the knob runs from 7pm (every bit flips) through
+    /// noon (half) to 5pm (nothing flips), so the probability is `1 - lock`.
     fn flip_probability(&self) -> f32 {
-        let lock = from_u8(self.lock);
-        let open = 1.0 - lock;
-        open * open
+        1.0 - from_u8(self.lock)
     }
 
     fn next_random(&mut self) -> f32 {
@@ -192,6 +206,7 @@ impl Turing {
     pub(crate) fn set_register(&mut self, register: u32) {
         self.register = register & self.mask();
         self.target = self.level_for(self.register);
+        self.current = self.target;
     }
 }
 

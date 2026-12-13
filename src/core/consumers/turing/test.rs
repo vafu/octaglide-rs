@@ -91,12 +91,12 @@ fn length_changes_the_feedback_tap() {
 #[test]
 fn lock_sets_the_flip_probability() {
     let mut turing = slow_turing(1.0, LOCKED);
-    assert_eq!(turing.flip_probability(), 0.0);
+    assert_eq!(turing.flip_probability(), 0.0, "5pm locks the loop");
     turing.set_control(2, MOBIUS);
-    assert!((turing.flip_probability() - 1.0).abs() < 1e-6);
+    assert!((turing.flip_probability() - 1.0).abs() < 1e-6, "7pm inverts");
+    // Noon is the panel's midpoint: five bits in ten flip.
     turing.set_control(2, 0.5);
-    let p = turing.flip_probability();
-    assert!((0.15..0.35).contains(&p), "mid lock was {p}");
+    assert!((turing.flip_probability() - 0.5).abs() < 0.01);
 }
 
 #[test]
@@ -142,5 +142,55 @@ fn control_map_is_the_documented_addresses() {
     assert!(
         turing.control_slot_value(5).is_none(),
         "address 5 is reserved"
+    );
+}
+
+#[test]
+fn newest_bit_is_the_most_significant() {
+    let mut turing = slow_turing((8.0 - 1.0) / 31.0, LOCKED);
+    turing.set_control(0, 1.0); // full span
+    turing.set_control(4, 0.0); // no bottom
+
+    // Only the newest bit set: it carries the MSB weight.
+    turing.set_register(0b0000_0001);
+    assert!((turing.level() - 128.0 / 255.0).abs() < 1e-6);
+
+    // Only the oldest of the eight read stages set: it carries the LSB.
+    turing.set_register(0b1000_0000);
+    assert!((turing.level() - 1.0 / 255.0).abs() < 1e-6);
+}
+
+#[test]
+fn short_loops_keep_full_resolution() {
+    let mut turing = slow_turing((4.0 - 1.0) / 31.0, LOCKED);
+    turing.set_control(0, 1.0);
+    turing.set_control(4, 0.0);
+
+    turing.set_register(0b1111);
+    assert!((turing.level() - 1.0).abs() < 1e-6, "four set bits reach the top");
+    turing.set_register(0b0000);
+    assert_eq!(turing.level(), 0.0);
+    // A 4-step loop spans the whole window; the old 8-bit read gave 1/255.
+    turing.set_register(0b0001);
+    assert!((turing.level() - 8.0 / 15.0).abs() < 1e-6);
+}
+
+#[test]
+fn locked_loop_emits_a_repeating_cv_sequence() {
+    let mut turing = slow_turing((8.0 - 1.0) / 31.0, LOCKED);
+    let mut levels = [0.0f32; 8];
+    for level in levels.iter_mut() {
+        step(&mut turing);
+        *level = turing.level();
+    }
+    let mut again = [0.0f32; 8];
+    for level in again.iter_mut() {
+        step(&mut turing);
+        *level = turing.level();
+    }
+    assert_eq!(levels, again, "the emitted CV repeats with the loop");
+    assert!(
+        levels.iter().any(|level| *level != levels[0]),
+        "the loop is not a constant"
     );
 }
