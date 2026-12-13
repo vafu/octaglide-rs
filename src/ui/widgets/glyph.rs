@@ -111,11 +111,21 @@ where
                 .draw(display)?;
         }
         PolarityGlyph::Bipolar => {
+            // A double-headed arrow: the lane spans -5 V to +5 V.
             let y = rect.top_left.y + 34;
-            Line::new(Point::new(x, y), Point::new(x + 4, y))
+            Line::new(Point::new(x + 2, y - 5), Point::new(x + 2, y + 5))
                 .into_styled(stroke)
                 .draw(display)?;
-            Line::new(Point::new(x + 2, y - 3), Point::new(x + 2, y + 3))
+            Line::new(Point::new(x + 2, y - 5), Point::new(x, y - 3))
+                .into_styled(stroke)
+                .draw(display)?;
+            Line::new(Point::new(x + 2, y - 5), Point::new(x + 4, y - 3))
+                .into_styled(stroke)
+                .draw(display)?;
+            Line::new(Point::new(x + 2, y + 5), Point::new(x, y + 3))
+                .into_styled(stroke)
+                .draw(display)?;
+            Line::new(Point::new(x + 2, y + 5), Point::new(x + 4, y + 3))
                 .into_styled(stroke)
                 .draw(display)?;
         }
