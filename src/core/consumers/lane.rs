@@ -61,11 +61,12 @@ impl LaneMode {
 
 /// Ceiling on how often one lane emits CV.
 ///
-/// A lane is advanced every tick (200 Hz). Sending every tick saturates the
-/// wire: sixteen lanes times two 14-bit messages is far more than a MIDI
-/// cable carries, and the blocked output queue stalls the whole core. 100 Hz
-/// keeps a continuous LFO smooth while a full patch still fits the bus.
-const MIN_EMIT_MS: u32 = 10;
+/// A lane is advanced every tick (200 Hz). Every lane value goes out as a
+/// 14-bit pair (two CCs), and sixteen lanes at 100 Hz is 3200 messages/s --
+/// three times what a 31.25 kbaud MIDI cable can carry. A 30 Hz ceiling keeps
+/// sixteen lanes at ~970 messages/s, under the wire's ~1040 message/s budget,
+/// and is still smooth for CV.
+const MIN_EMIT_MS: u32 = 33;
 
 /// One step of the 14-bit wire resolution; smaller changes are not sent.
 const MIN_EMIT_STEP: f32 = 1.0 / 16384.0;

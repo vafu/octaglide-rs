@@ -390,10 +390,10 @@ fn shape_switch_preserves_trigger() {
     lane.set_mode(super::ModeAxis::Secondary, Trigger::FREE_LOOP.index());
     lane.set_mode(super::ModeAxis::Main, 3); // LFO, free-running
     // Lane output is rate limited, so advance a full emission interval.
-    assert!(lane.advance(20).is_some());
+    assert!(lane.advance(33).is_some());
     lane.set_mode(super::ModeAxis::Main, 0); // AD envelope, still free-running
     assert!(
-        lane.advance(20).is_some(),
+        lane.advance(33).is_some(),
         "free-running trigger persists across shapes"
     );
 }
@@ -1053,11 +1053,11 @@ fn lane_output_is_rate_limited_and_change_gated() {
     lane.set_control(7, 0.0);
 
     // A full interval passes, so the first emission goes out.
-    assert!(lane.advance(10).is_some(), "first tick emits");
+    assert!(lane.advance(33).is_some(), "first tick emits");
     // Inside the interval nothing is sent, even though the shape advanced.
     assert!(lane.advance(5).is_none(), "rate limit holds the wire quiet");
     // Once the interval has elapsed again, the next tick may emit.
-    assert!(lane.advance(5).is_some(), "the interval re-arms");
+    assert!(lane.advance(28).is_some(), "the interval re-arms");
 }
 
 #[test]

@@ -14,7 +14,7 @@ use crate::{
 };
 
 // TODO(octaglide-task-30): evaluate Elektron Turbo MIDI baud and buffer sizing.
-const MIDI_BUF_SIZE: usize = 32;
+const MIDI_BUF_SIZE: usize = 128;
 
 /// Polymorphic bus type using enum dispatch for zero-cost abstraction
 #[enum_dispatch(MidiBus)]
