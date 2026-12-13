@@ -77,6 +77,15 @@ enum Shape {
 }
 
 impl Shape {
+    fn demand_interval_ms(&self, error: f32) -> u32 {
+        match self {
+            Shape::Ad(e) | Shape::Ar(e) | Shape::Adsr(e) => e.demand_interval_ms(error),
+            Shape::Lfo(l) => l.demand_interval_ms(error),
+            Shape::Turing(t) => t.demand_interval_ms(),
+            Shape::Passthrough(_) => crate::core::emission::INPUT_DRIVEN_INTERVAL_MS,
+        }
+    }
+
     fn new(mode: LaneMode) -> Self {
         match mode {
             LaneMode::Ad => Shape::Ad(Envelope::with_mode(EnvelopeMode::Ad)),
@@ -190,6 +199,24 @@ impl ModLaneConsumer {
             consumer.begin();
         }
         consumer
+    }
+
+    /// Predicted wire demand for this lane at the current shape settings.
+    pub fn demand(&self) -> crate::core::LaneDemand {
+        let resolution = crate::core::Resolution::SevenBit;
+        let priority = match self.mode {
+            LaneMode::Ad | LaneMode::Ar | LaneMode::Adsr => 3,
+            LaneMode::Passthrough => 2,
+            LaneMode::Lfo | LaneMode::Turing => 1,
+        };
+        crate::core::LaneDemand {
+            voice: self.voice,
+            lane: self.lane,
+            priority,
+            interval_ms: self.shape.demand_interval_ms(resolution.error()),
+            resolution,
+            value: self.last_emitted.unwrap_or(0.0),
+        }
     }
 
     /// This lane's index, matching its [`crate::core::Kind::ModLane`].

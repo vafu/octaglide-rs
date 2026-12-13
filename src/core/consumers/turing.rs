@@ -99,6 +99,13 @@ pub struct Turing {
 }
 
 impl Turing {
+    /// Turing changes at step boundaries; half a period keeps the smoothed
+    /// ramp close without paying for every tick.
+    pub(crate) fn demand_interval_ms(&self) -> u32 {
+        let period = self.rate.period_ms(self.clock);
+        (period / 2.0).max(1.0) as u32
+    }
+
     pub fn new() -> Self {
         let mut turing = Self {
             rate: Rate::INITIAL,

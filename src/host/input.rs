@@ -20,6 +20,9 @@ pub enum HostKey {
     Note(u8),
     Transport,
     UsbToggle,
+    TickUp,
+    TickDown,
+    HiresToggle,
 }
 
 /// What a key press should be dispatched to.
@@ -152,6 +155,24 @@ impl HostInput {
                 Some(HostEvent::App(AppEvent::Midi(MidiMsg::SystemRealTime {
                     msg,
                 })))
+            }
+            HostKey::TickUp if pressed => {
+                let ms = crate::core::tick_ms().saturating_add(1).min(100);
+                crate::core::set_tick_ms(ms);
+                log::info!("tick {ms} ms");
+                None
+            }
+            HostKey::TickDown if pressed => {
+                let ms = crate::core::tick_ms().saturating_sub(1).max(1);
+                crate::core::set_tick_ms(ms);
+                log::info!("tick {ms} ms");
+                None
+            }
+            HostKey::HiresToggle if pressed => {
+                let on = !crate::core::lane_hires();
+                crate::core::set_lane_hires(on);
+                log::info!("lane hi-res {}", if on { "on" } else { "off" });
+                None
             }
             HostKey::UsbToggle if pressed => {
                 self.usb_connected = !self.usb_connected;

@@ -6,8 +6,9 @@ use super::consumers::{Glider, ModLaneConsumer, Noop, Octave, Quantizer, SlotCon
 use super::routing::{Kind, PATCH, ROUTES};
 use super::scales::ScaleLibrary;
 use super::tempo::{ClockShared, ClockSource, MidiClock};
+use super::{LaneScheduler, VoiceOutput};
 use super::{
-    Core, HeldNotes, Input, MAX_VOICES, NoteKind, NoteTransition, Slot, Voice,
+    Core, HeldNotes, Input, MAX_VOICES, NoteKind, NoteTransition, OutputEvents, Slot, Voice,
     VoiceId,
 };
 
@@ -47,6 +48,7 @@ impl Core {
             scales,
             clock: MidiClock::new(),
             clock_source,
+            scheduler: LaneScheduler::new(),
         }
     }
 
@@ -134,16 +136,33 @@ impl Core {
             self.clock.advance(delta_ms);
         }
         let clock = self.clock.state();
-        // Emit each voice separately. A shared aggregate buffer silently
-        // capped the whole patch at OUTPUT_CAPACITY messages per tick, which
-        // dropped later voices' lane CVs whenever the patch was busy.
+        self.scheduler.tick(delta_ms);
+        let mut immediate = OutputEvents::new();
         for index in 0..self.voices.len() {
             let outputs = {
                 let voice = &mut self.voices[index];
                 voice.set_clock(clock);
                 voice.advance(delta_ms)
             };
-            self.emit(outputs).await;
+            for msg in outputs {
+                if let VoiceOutput::Control { voice, lane, value } = msg {
+                    if let Some(mut demand) = self.voice(voice).and_then(|v| v.lane_demand(lane)) {
+                        demand.value = value;
+                        self.scheduler.offer(demand);
+                    }
+                } else if immediate.push(msg).is_err() {
+                    log::warn!("immediate output overflow");
+                }
+            }
+        }
+        self.emit(immediate).await;
+        while let Some(demand) = self.scheduler.next() {
+            self.emit(core::iter::once(VoiceOutput::Control {
+                voice: demand.voice,
+                lane: demand.lane,
+                value: demand.value,
+            }))
+            .await;
         }
     }
 

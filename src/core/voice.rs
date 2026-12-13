@@ -120,6 +120,15 @@ impl Voice {
         out
     }
 
+    pub(super) fn lane_demand(&self, lane: u8) -> Option<super::LaneDemand> {
+        self.slots.iter().find_map(|consumer| match consumer {
+            SlotConsumer::ModLane(lane_consumer) if lane_consumer.lane() == lane => {
+                Some(lane_consumer.demand())
+            }
+            _ => None,
+        })
+    }
+
     pub(super) fn snapshot(&self, slot: Slot) -> Option<super::ConsumerSnapshot> {
         Some(self.slots.get(slot.as_usize())?.snapshot())
     }

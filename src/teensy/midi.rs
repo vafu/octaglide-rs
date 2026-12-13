@@ -9,6 +9,7 @@ use crate::{
     app::MidiUart,
     core::ClockShared,
     app_event::AppSender,
+    output::{OutputMessage, OutputSender},
     midi::{MidiBus, log_midi},
     teensy::usb::UsbMidiBus,
 };
@@ -34,14 +35,21 @@ pub struct UartMidiBus {
 
     app_sender: AppSender,
     clock: &'static ClockShared,
+    output: OutputSender,
 }
 
 impl UartMidiBus {
-    pub fn new(uart: MidiUart, app_sender: AppSender, clock: &'static ClockShared) -> Self {
+    pub fn new(
+        uart: MidiUart,
+        app_sender: AppSender,
+        clock: &'static ClockShared,
+        output: OutputSender,
+    ) -> Self {
         Self {
             uart,
             app_sender,
             clock,
+            output,
             tx_ctx: None,
             tx_buf: Deque::new(),
             rx_ctx: ReceiverContext::new(),
@@ -78,6 +86,13 @@ impl UartMidiBus {
                                 midi_msg::SystemRealTimeMsg::Stop => self.clock.stop(),
                                 _ => {}
                             }
+                            // Echo clock/transport immediately so downstream
+                            // gear stays in sync with the source.
+                            self.output
+                                .try_send(OutputMessage::Raw(MidiMsg::SystemRealTime {
+                                    msg: *msg,
+                                }))
+                                .ok();
                             self.drain_rx_queue(len);
                             continue;
                         }

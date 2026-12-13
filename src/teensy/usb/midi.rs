@@ -2,6 +2,8 @@ use crate::midi::MidiBus;
 use midi_msg::MidiMsg;
 use teensy_usbhost as usbhost;
 
+use super::stats;
+
 /// USB Host MIDI bus implementation.
 ///
 /// The USB host state machine is pumped from the maintenance task every
@@ -30,11 +32,15 @@ impl MidiBus for UsbMidiBus {
             log::debug!("USB MIDI not connected; message dropped");
             return;
         }
+        let started = stats::now_us();
         usbhost::send_midi_no_task(msg);
+        stats::note_send(stats::now_us().wrapping_sub(started));
         self.since_task = self.since_task.saturating_add(1);
         if self.since_task >= TASK_EVERY {
             self.since_task = 0;
+            let started = stats::now_us();
             usbhost::task();
+            stats::note_task(stats::now_us().wrapping_sub(started));
         }
     }
 }

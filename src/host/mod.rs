@@ -17,6 +17,7 @@ use tokio::task::LocalSet;
 use crate::{
     app_event::{AppEvent, AppSender},
     core::{ClockShared, Core},
+    output::OutputMessage,
     runtime::{RuntimeStorage, run_buttons, run_core, run_midi_dispatch},
     ui::{ButtonSender, UiEvent},
 };
@@ -76,15 +77,22 @@ async fn application() {
     tokio::task::spawn_local(midi_task);
 
     // Host clock: Space starts the transport and this task advances the
-    // shared clock. Nothing goes through the app queue at 24 PPQN.
+    // shared clock and echoes 24 PPQN to the output. Nothing goes through the
+    // app queue at 24 PPQN.
     let transport = std::rc::Rc::new(std::cell::Cell::new(false));
     let clock_transport = transport.clone();
+    let mut clock_output = handles.output_sender.clone();
     tokio::task::spawn_local(async move {
         let mut ticker = tokio::time::interval(std::time::Duration::from_micros(20_833));
         loop {
             ticker.tick().await;
             if clock_transport.get() {
                 CLOCK.tick();
+                clock_output
+                    .try_send(OutputMessage::Raw(midi_msg::MidiMsg::SystemRealTime {
+                        msg: midi_msg::SystemRealTimeMsg::TimingClock,
+                    }))
+                    .ok();
             }
         }
     });
@@ -215,6 +223,9 @@ fn map_key(key: Keycode) -> Option<HostKey> {
         Keycode::Num4 => HostKey::Note(65),
         Keycode::Num5 => HostKey::Note(67),
         Keycode::Space => HostKey::Transport,
+        Keycode::LeftBracket => HostKey::TickDown,
+        Keycode::RightBracket => HostKey::TickUp,
+        Keycode::H => HostKey::HiresToggle,
         Keycode::U => HostKey::UsbToggle,
         _ => return None,
     })

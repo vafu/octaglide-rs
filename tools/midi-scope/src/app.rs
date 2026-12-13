@@ -1,5 +1,11 @@
 //! Rolling scope window, one row per plot.
 
+use std::sync::{
+    Arc,
+    atomic::{AtomicU32, Ordering},
+};
+use std::time::Instant;
+
 use ringbuf::{HeapCons, traits::Consumer};
 
 use eframe::egui::{self, Color32, Stroke};
@@ -29,14 +35,31 @@ pub struct PlotState {
     samples: HeapCons<Sample>,
     /// What the plot draws: a fixed-rate ring of values.
     trace: Trace,
+    /// Counts matched updates; consumed to show updates/s.
+    rate_count: Arc<AtomicU32>,
+    rate_hz: f32,
+    rate_at: Instant,
 }
 
 impl PlotState {
-    pub fn new(plot: Plot, samples: HeapCons<Sample>) -> Self {
+    pub fn new(plot: Plot, samples: HeapCons<Sample>, rate_count: Arc<AtomicU32>) -> Self {
         Self {
             plot,
             samples,
             trace: Trace::with_capacity(DISPLAY_CAPACITY),
+            rate_count,
+            rate_hz: 0.0,
+            rate_at: Instant::now(),
+        }
+    }
+
+    fn update_rate(&mut self) {
+        let now = Instant::now();
+        let elapsed = now.duration_since(self.rate_at);
+        if elapsed >= std::time::Duration::from_millis(500) {
+            let count = self.rate_count.swap(0, Ordering::Relaxed);
+            self.rate_hz = crate::acq::rate_hz(count, elapsed);
+            self.rate_at = now;
         }
     }
 }
@@ -74,6 +97,7 @@ impl eframe::App for ScopeApp {
             while let Some(value) = state.samples.try_pop() {
                 state.trace.push(value);
             }
+            state.update_rate();
         }
 
         // The header carries the live value so the 14-bit resolution is
@@ -85,10 +109,11 @@ impl eframe::App for ScopeApp {
             .map(|state| {
                 let value = state.trace.latest().unwrap_or(0.0);
                 format!(
-                    "CC {} ch {} = {:.0}/16383",
+                    "CC {} ch {} = {:.0}/16383  {:.0} Hz",
                     state.plot.cc,
                     state.plot.channel + 1,
-                    value
+                    value,
+                    state.rate_hz
                 )
             })
             .collect();

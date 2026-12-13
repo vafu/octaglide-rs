@@ -214,6 +214,7 @@ mod app {
             prepare_uart(lpuart8, pins.p20, pins.p21),
             core_sender.clone(),
             &CLOCK,
+            output_sender.clone(),
         );
 
         let enc_sender = core_sender.clone();
@@ -270,9 +271,10 @@ mod app {
         cx.shared.rx_bus.lock(|bus| bus.poll());
     }
 
-    /// Sole owner of the MIDI output bus. Runs above every application task so
-    /// clock and notes are never delayed by UI work.
-    #[task(local = [tx_bus], priority = 3)]
+    /// Sole owner of the MIDI output bus. Runs below the core so a burst of
+    /// USB sends can never preempt a core tick; the output queue absorbs the
+    /// short delay.
+    #[task(local = [tx_bus], priority = 1)]
     async fn midi_dispatch(
         cx: midi_dispatch::Context,
         r: OutputReceiver,
@@ -333,7 +335,11 @@ mod app {
     /// handler while the MIDI sender holds the lock.
     #[task(binds = USB_OTG2, priority = 4)]
     fn usb_host_isr(_cx: usb_host_isr::Context) {
+        let started = crate::teensy::usb::stats::now_us();
         usbhost::usb_isr();
+        crate::teensy::usb::stats::note_isr(
+            crate::teensy::usb::stats::now_us().wrapping_sub(started),
+        );
     }
 
     /// Logging poller. The body is debug-only; without logging the USB
@@ -410,7 +416,7 @@ mod app {
     /// Periodically reads 4 ADC sliders and sends ADSR parameter updates to core.
     /// Sliders map: 0=Release, 1=Sustain, 2=Decay, 3=Attack.
     /// Only sends an update when a slider value changes by more than SLIDER_DEADBAND counts.
-    #[task(local = [adc1, adc2, slider0, slider1, slider2, slider3, prev: [u16; 4] = [u16::MAX; 4]], priority = 2)]
+    #[task(local = [adc1, adc2, slider0, slider1, slider2, slider3, prev: [u16; 4] = [u16::MAX; 4]], priority = 1)]
     async fn read_sliders(cx: read_sliders::Context, sender: CoreSender) -> ! {
         crate::teensy::hardware::read_sliders(cx, sender).await
     }

@@ -71,6 +71,17 @@ impl LfoParams {
         }
     }
 
+    /// Minimum update interval implied by the LFO's maximum slope.
+    pub(crate) fn demand_interval_ms(&self, error: f32) -> u32 {
+        let rate = self.rate_hz().max(0.001);
+        let amplitude = from_u8(self.depth) * 0.5;
+        let slope_per_ms = 2.0 * core::f32::consts::PI * rate * amplitude / 1000.0;
+        if slope_per_ms <= 0.0 {
+            return 1000;
+        }
+        (error / slope_per_ms).clamp(1.0, 1000.0) as u32
+    }
+
     pub fn rate_hz(&self) -> f32 {
         self.rate().hz()
     }
@@ -172,6 +183,11 @@ pub struct Lfo {
 }
 
 impl Lfo {
+    /// Minimum update interval implied by the LFO's maximum slope.
+    pub(crate) fn demand_interval_ms(&self, error: f32) -> u32 {
+        self.params.demand_interval_ms(error)
+    }
+
     pub fn new() -> Self {
         Self {
             params: LfoParams::INITIAL,

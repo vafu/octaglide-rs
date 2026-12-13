@@ -202,20 +202,17 @@ mod tests {
 
     #[test]
     fn floats_that_quantise_alike_send_once() {
-        // Both round to 8192 at 14-bit resolution, which the animator cannot see.
+        // Both round to the same 7-bit value, which the receiver cannot see.
         let mut cache = MidiOutputCache::new();
-        assert_eq!(admit_control(&mut cache, 0.5), (true, true));
+        assert_eq!(admit_control(&mut cache, 0.5), (true, false));
         assert_eq!(admit_control(&mut cache, 0.5000001), (false, false), "duplicate suppressed");
     }
 
     #[test]
-    fn high_resolution_cc_is_deduplicated_at_14_bit() {
+    fn seven_bit_cc_is_deduplicated() {
         let mut cache = MidiOutputCache::new();
-        assert_eq!(admit_control(&mut cache, 0.5), (true, true));
-        // LSB-only changes still send the LSB even though the MSB is unchanged.
-        assert_eq!(admit_control(&mut cache, 0.5001), (false, true), "LSB change passes");
-        // A change spanning the MSB sends both.
-        assert_eq!(admit_control(&mut cache, 0.6), (true, true));
+        assert_eq!(admit_control(&mut cache, 0.5), (true, false));
+        assert_eq!(admit_control(&mut cache, 0.6), (true, false));
         assert_eq!(admit_control(&mut cache, 0.6), (false, false), "same value suppressed");
     }
 

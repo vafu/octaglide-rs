@@ -1047,6 +1047,43 @@ fn turing_lane_emits_stepped_control() {
 }
 
 #[test]
+fn envelope_demand_tracks_attack_time() {
+    let mut lane = ModLaneConsumer::envelope(VoiceId(0), 0);
+    lane.set_control(3, 1.0); // longest attack
+    let slow = lane.demand();
+    assert_eq!(slow.priority, 3);
+    assert_eq!(slow.resolution, super::Resolution::SevenBit);
+    assert!(slow.interval_ms >= 10, "slow attack: {}", slow.interval_ms);
+
+    lane.set_control(3, 0.0); // shortest attack
+    let fast = lane.demand();
+    assert!(
+        fast.interval_ms < slow.interval_ms,
+        "fast {} vs slow {}",
+        fast.interval_ms,
+        slow.interval_ms
+    );
+}
+
+#[test]
+fn lfo_demand_tracks_rate() {
+    let mut lane = ModLaneConsumer::lfo(VoiceId(0), 0);
+    lane.set_control(3, 0.0); // slowest
+    let slow = lane.demand();
+    assert_eq!(slow.priority, 1);
+    assert_eq!(slow.resolution, super::Resolution::SevenBit);
+
+    lane.set_control(3, 1.0); // fastest
+    let fast = lane.demand();
+    assert!(
+        fast.interval_ms < slow.interval_ms,
+        "fast {} vs slow {}",
+        fast.interval_ms,
+        slow.interval_ms
+    );
+}
+
+#[test]
 fn lane_output_is_change_gated() {
     let mut lane = ModLaneConsumer::lfo(VoiceId(0), 0);
     lane.set_control(3, 0.0); // very slow: the level barely moves

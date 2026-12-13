@@ -9,8 +9,17 @@ pub async fn run_host(mut sender: CoreSender) -> ! {
     let mut reported = None;
     let mut reported_port = None;
     let mut reported_tx_errors = 0;
+    let mut stats_ticks = 0u32;
     loop {
+        let started = super::stats::now_us();
         usbhost::task();
+        super::stats::note_task(super::stats::now_us().wrapping_sub(started));
+        stats_ticks = stats_ticks.wrapping_add(1);
+        if stats_ticks >= 200 {
+            stats_ticks = 0;
+            let (isr, send, task) = super::stats::take();
+            log::info!("USB max us: isr {isr}, send {send}, task {task}");
+        }
         let tx_errors = usbhost::midi_tx_errors();
         if tx_errors != reported_tx_errors {
             log::error!("MIDI TX errors: {} (was {})", tx_errors, reported_tx_errors);

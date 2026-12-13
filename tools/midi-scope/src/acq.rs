@@ -288,3 +288,29 @@ mod tests {
         assert!(DISPLAY_CAPACITY >= SAMPLE_HZ as usize * WINDOW_SECS as usize);
     }
 }
+
+/// Updates per second from a count over an elapsed interval.
+pub fn rate_hz(count: u32, elapsed: std::time::Duration) -> f32 {
+    let secs = elapsed.as_secs_f32();
+    if secs <= 0.0 {
+        0.0
+    } else {
+        count as f32 / secs
+    }
+}
+
+#[cfg(test)]
+mod rate_tests {
+    use super::rate_hz;
+    use std::time::Duration;
+
+    #[test]
+    fn one_hundred_in_half_a_second_is_200_hz() {
+        assert!((rate_hz(100, Duration::from_millis(500)) - 200.0).abs() < 0.01);
+    }
+
+    #[test]
+    fn zero_elapsed_is_zero_rate() {
+        assert_eq!(rate_hz(10, Duration::ZERO), 0.0);
+    }
+}

@@ -88,6 +88,10 @@ void cpp_init() {
   }
   rust_log_info("USB Host: VBUS power switch enabled");
   myusb->begin();
+  // NVIC raw priority is inverted. RTIC logical 4 (above the core's 2) is
+  // 0xC0. The vendored driver installs its own vector and would otherwise
+  // inherit NVIC priority 0 (the most urgent).
+  NVIC_SET_PRIORITY(IRQ_USBHS, 0xC0);
   rust_log_info("USB Host: Ready");
 }
 void cpp_task() {

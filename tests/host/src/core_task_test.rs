@@ -83,8 +83,8 @@ fn midi_cc_republishes_the_selected_consumer() {
 }
 
 /// Regression: a single tick that only moves playback state must not rewrite
-/// the display. `CoreLoop` republishes animation only every eighth tick, so a
-/// couple of ticks stay silent.
+/// the display. `CoreLoop` republishes animation only every seventh tick, so a
+/// single tick stays silent.
 #[test]
 fn activity_only_tick_does_not_rewrite_the_display() {
     use crate::runtime::CoreLoop;
@@ -100,8 +100,7 @@ fn activity_only_tick_does_not_rewrite_the_display() {
         let before = handles.ui_reader.try_read().expect("initial publish");
         assert!(lfo_depth(&before).is_some());
 
-        // Ticks advance a free-running LFO; controls and modes are unchanged.
-        loop_state.tick(5).await;
+        // A tick advances a free-running LFO; controls and modes are unchanged.
         loop_state.tick(5).await;
 
         assert!(
@@ -166,7 +165,7 @@ fn clock_is_consumed_and_republishes_status() {
         ui.publish(core.status(selected.voice, selected.slot()), [None; 4]);
         assert!(handles.ui_reader.try_read().is_some());
 
-        // The timing clock updates core's tempo; nothing goes to the wire.
+        // The timing clock updates core's tempo and is echoed to the wire.
         handle_event(
             &mut core,
             &mut ui,
@@ -179,7 +178,14 @@ fn clock_is_consumed_and_republishes_status() {
         )
         .await;
 
-        assert!(handles.output_receiver.try_recv().is_err());
+        assert!(matches!(
+            handles.output_receiver.try_recv(),
+            Ok(crate::output::OutputMessage::Raw(
+                MidiMsg::SystemRealTime {
+                    msg: midi_msg::SystemRealTimeMsg::TimingClock
+                }
+            ))
+        ));
         assert!(handles.ui_reader.try_read().is_some());
     });
 }

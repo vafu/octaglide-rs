@@ -11,7 +11,7 @@ use crate::{
 };
 
 /// Milliseconds between animation ticks.
-pub const TICK_MS: u32 = 10;
+pub const TICK_MS: u32 = crate::core::DEFAULT_TICK_MS;
 
 /// Redraw the animated display at 15 fps (7 x 10 ms).
 const ANIMATION_DIVISOR: u8 = 7;
@@ -65,6 +65,9 @@ impl<'a> CoreLoop<'a> {
     pub async fn event(&mut self, event: AppEvent, at_ms: u32) {
         match event {
             AppEvent::Midi(msg) => {
+                if matches!(msg, midi_msg::MidiMsg::SystemRealTime { .. }) {
+                    self.output.send(OutputMessage::Raw(msg.clone())).await.ok();
+                }
                 if let Some(inputs) = self.midi.translate(&msg, at_ms) {
                     for input in inputs {
                         let routed = self.core.process(input).await;
@@ -145,48 +148,56 @@ pub async fn run_core<C: Clock>(
     let midi = MidiController::with_clock(clock);
     let mut loop_state = CoreLoop::new(core, &mut ui, &midi, &mut output);
     loop_state.publish();
+    let mut tick_ms = crate::core::tick_ms();
     let mut last_tick = C::now_ms();
     let mut stats_at = last_tick;
     let mut max_delta = 0u32;
     let mut stalls = 0u32;
     let mut reported_full = 0u32;
 
+    // Absolute tick deadline. Recreating `delay_ms(TICK_MS)` after every
+    // event used to postpone the tick indefinitely under event traffic, and
+    // the resulting gap looked like a stall.
+    let mut next_tick = last_tick.wrapping_add(tick_ms);
+
     loop {
-        let receive = receiver.recv();
-        let delay = C::delay_ms(TICK_MS);
-        futures::pin_mut!(receive, delay);
-        match futures::future::select(receive, delay).await {
-            Either::Left((event, _)) => {
-                if let Ok(event) = event {
-                    let now = C::now_ms();
-                    loop_state.event(event, now).await;
-                }
+        let now = C::now_ms();
+        tick_ms = crate::core::tick_ms();
+        if now.wrapping_sub(next_tick) as i32 >= 0 {
+            let delta = now.wrapping_sub(last_tick);
+            last_tick = now;
+            max_delta = max_delta.max(delta);
+            if delta > tick_ms + 10 {
+                stalls += 1;
             }
-            Either::Right((_, _)) => {
-                let now = C::now_ms();
-                let delta = now.wrapping_sub(last_tick);
-                last_tick = now;
-                max_delta = max_delta.max(delta);
-                if delta > 20 {
-                    stalls += 1;
-                }
-                loop_state.tick(delta).await;
+            loop_state.tick(delta).await;
+            next_tick = C::now_ms().wrapping_add(tick_ms);
+
+            let now = C::now_ms();
+            if now.wrapping_sub(stats_at) >= 2000 {
+                stats_at = now;
+                let full = crate::output::full_count();
+                log::info!(
+                    "core 2s ({} ms): max tick {} ms, stalls {}, output full {}",
+                    tick_ms,
+                    max_delta,
+                    stalls,
+                    full.wrapping_sub(reported_full)
+                );
+                reported_full = full;
+                max_delta = 0;
+                stalls = 0;
             }
+            continue;
         }
 
-        let now = C::now_ms();
-        if now.wrapping_sub(stats_at) >= 2000 {
-            stats_at = now;
-            let full = crate::output::full_count();
-            log::info!(
-                "core 2s: max tick {} ms, stalls {}, output full {}",
-                max_delta,
-                stalls,
-                full.wrapping_sub(reported_full)
-            );
-            reported_full = full;
-            max_delta = 0;
-            stalls = 0;
+        let remaining = next_tick.wrapping_sub(now);
+        let receive = receiver.recv();
+        let delay = C::delay_ms(remaining);
+        futures::pin_mut!(receive, delay);
+        if let Either::Left((Ok(event), _)) = futures::future::select(receive, delay).await {
+            let now = C::now_ms();
+            loop_state.event(event, now).await;
         }
     }
 }

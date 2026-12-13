@@ -1,7 +1,7 @@
 use heapless::Vec;
 use midi_msg::{Channel, ChannelVoiceMsg, ControlChange, MidiMsg, SystemRealTimeMsg};
 
-use crate::core::{ClockKind, ClockShared, Input, NoteTransition, VoiceId, lane_cc};
+use crate::core::{ClockKind, ClockShared, Input, NoteTransition, VoiceId, lane_cc, set_tick_ms, lane_hires, set_lane_hires};
 
 const OUTPUT_CHANNELS: [Channel; 4] = [Channel::Ch1, Channel::Ch2, Channel::Ch3, Channel::Ch4];
 
@@ -56,6 +56,43 @@ impl MidiController {
     }
 
     pub fn translate(&self, msg: &MidiMsg, at_ms: u32) -> Option<Vec<Input, 4>> {
+        // Temporary hi-res toggle: CC 118 on channel 16.
+        if let MidiMsg::ChannelVoice {
+            channel: Channel::Ch16,
+            msg:
+                ChannelVoiceMsg::ControlChange {
+                    control: ControlChange::CC {
+                        control: 118,
+                        value,
+                    },
+                },
+        } = msg
+        {
+            let on = *value >= 64;
+            set_lane_hires(on);
+            log::warn!("lane hi-res {}", if on { "on" } else { "off" });
+            return Some(Vec::new());
+        }
+
+        // Temporary tuning hook: CC 119 on channel 16 sets the core tick,
+        // 0 => 1 ms and 127 => 50 ms. Consumed, never echoed.
+        if let MidiMsg::ChannelVoice {
+            channel: Channel::Ch16,
+            msg:
+                ChannelVoiceMsg::ControlChange {
+                    control: ControlChange::CC {
+                        control: 119,
+                        value,
+                    },
+                },
+        } = msg
+        {
+            let ms = 1 + (*value as u32 * 49 / 127);
+            set_tick_ms(ms);
+            log::warn!("tick period set to {ms} ms");
+            return Some(Vec::new());
+        }
+
         // Clock and transport are consumed here, never echoed to the output.
         if let MidiMsg::SystemRealTime { msg } = msg {
             let kind = match msg {
@@ -159,28 +196,39 @@ impl MidiController {
                 // wire and the core routing table cannot drift.
                 let control = lane_cc(lane)?;
                 let channel = channel(voice)?;
-                // 14-bit value split into a 7-bit MSB (the CC number itself)
-                // and a 7-bit LSB on the paired controller (control + 32).
-                let value = libm::roundf(value.clamp(0.0, 1.0) * 16383.0) as u16;
+                if lane_hires() {
+                    let value = libm::roundf(value.clamp(0.0, 1.0) * 16383.0) as u16;
+                    return Some(Encoded {
+                        msb: MidiMsg::ChannelVoice {
+                            channel,
+                            msg: ChannelVoiceMsg::ControlChange {
+                                control: ControlChange::CC {
+                                    control,
+                                    value: (value >> 7) as u8,
+                                },
+                            },
+                        },
+                        lsb: Some(MidiMsg::ChannelVoice {
+                            channel,
+                            msg: ChannelVoiceMsg::ControlChange {
+                                control: ControlChange::CC {
+                                    control: control + 32,
+                                    value: (value & 0x7f) as u8,
+                                },
+                            },
+                        }),
+                    });
+                }
+                // 7-bit CC: one message per lane update.
+                let value = libm::roundf(value.clamp(0.0, 1.0) * 127.0) as u8;
                 Some(Encoded {
                     msb: MidiMsg::ChannelVoice {
                         channel,
                         msg: ChannelVoiceMsg::ControlChange {
-                            control: ControlChange::CC {
-                                control,
-                                value: (value >> 7) as u8,
-                            },
+                            control: ControlChange::CC { control, value },
                         },
                     },
-                    lsb: Some(MidiMsg::ChannelVoice {
-                        channel,
-                        msg: ChannelVoiceMsg::ControlChange {
-                            control: ControlChange::CC {
-                                control: control + 32,
-                                value: (value & 0x7f) as u8,
-                            },
-                        },
-                    }),
+                    lsb: None,
                 })
             }
         }

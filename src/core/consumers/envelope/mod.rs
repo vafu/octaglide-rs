@@ -168,6 +168,17 @@ impl Envelope {
         }
     }
 
+    /// Minimum update interval implied by the current stage's slope.
+    pub(crate) fn demand_interval_ms(&self, error: f32) -> u32 {
+        let stage_ms = self
+            .engine
+            .as_ref()
+            .map(|engine| self.stage_ms(engine))
+            .unwrap_or_else(|| self.params.attack.duration as u32 * CC_TO_MS)
+            .max(1) as f32;
+        (error * stage_ms).clamp(1.0, 1000.0) as u32
+    }
+
     fn stage_ms(&self, engine: &Engine) -> u32 {
         self.stage_params(engine)
             .map(|stage| stage.duration as u32 * CC_TO_MS)

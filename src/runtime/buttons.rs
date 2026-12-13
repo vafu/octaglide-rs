@@ -39,14 +39,12 @@ pub async fn run_buttons<C: Clock>(mut receiver: ButtonReceiver, mut sender: App
         if let Some(edge) = edge
             && let Some(button) = buttons.get_mut(edge.index as usize)
             && button.update(edge.at_ms, edge.pressed)
-        {
-            if sender
+            && sender
                 .send(AppEvent::Ui(button_input(edge.index, true)))
                 .await
                 .is_err()
-            {
-                log::warn!("app queue closed (button press)");
-            }
+        {
+            log::warn!("app queue closed (button press)");
         }
     }
 }

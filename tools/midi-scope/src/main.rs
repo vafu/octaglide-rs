@@ -6,6 +6,11 @@ mod cli;
 mod midi;
 mod trace;
 
+use std::sync::{
+    Arc,
+    atomic::{AtomicU32, Ordering},
+};
+
 use ringbuf::{HeapRb, traits::Split};
 
 use acq::{Acquisition, SAMPLE_PERIOD, Sample};
@@ -38,6 +43,12 @@ fn main() -> std::process::ExitCode {
         .collect();
     let latests: Vec<acq::Latest> = options.plots.iter().map(|_| acq::latest_slot()).collect();
     let callback_latests = latests.clone();
+    let rates: Vec<Arc<AtomicU32>> = options
+        .plots
+        .iter()
+        .map(|_| Arc::new(AtomicU32::new(0)))
+        .collect();
+    let callback_rates = rates.clone();
     let mut display_prods = Vec::with_capacity(options.plots.len());
     let mut display_cons = Vec::with_capacity(options.plots.len());
     for _ in &options.plots {
@@ -67,7 +78,11 @@ fn main() -> std::process::ExitCode {
         }
 
         for change in &changes {
-            for (filter, latest) in filters.iter_mut().zip(&callback_latests) {
+            for ((filter, latest), rate) in filters
+                .iter_mut()
+                .zip(&callback_latests)
+                .zip(&callback_rates)
+            {
                 if let Some(point) = filter.classify(change) {
                     if verbose {
                         log::info!(
@@ -77,6 +92,7 @@ fn main() -> std::process::ExitCode {
                             point.value
                         );
                     }
+                    rate.fetch_add(1, Ordering::Relaxed);
                     acq::publish(latest, point);
                 }
             }
@@ -113,7 +129,8 @@ fn main() -> std::process::ExitCode {
         .plots
         .iter()
         .zip(display_cons)
-        .map(|(plot, samples)| PlotState::new(*plot, samples))
+        .zip(rates)
+        .map(|((plot, samples), rate)| PlotState::new(*plot, samples, rate))
         .collect();
 
     let title = describe(&options, &port_name);

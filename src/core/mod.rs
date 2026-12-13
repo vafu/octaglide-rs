@@ -1,6 +1,7 @@
 //! Core's semantic voice, consumer, and control model.
 
 mod clock;
+pub mod emission;
 pub mod consumers;
 mod control;
 mod core;
@@ -15,7 +16,10 @@ use heapless::Vec;
 
 use crate::output::OutputSender;
 
-pub use self::clock::Clock;
+pub use self::emission::{LANE_BUDGET_PER_SEC, LaneDemand, LaneScheduler, Resolution};
+pub use self::clock::{
+    Clock, DEFAULT_TICK_MS, lane_hires, set_lane_hires, set_tick_ms, tick_ms,
+};
 #[cfg(test)]
 pub use self::consumers::Mutator;
 pub use self::consumers::envelope::params::{EnvelopeMode, EnvelopeParams, EnvelopeStageParams};
@@ -85,6 +89,7 @@ pub struct Core {
     scales: scales::ScaleLibrary,
     clock: tempo::MidiClock,
     clock_source: Option<&'static tempo::ClockShared>,
+    scheduler: emission::LaneScheduler,
 }
 
 /// Whether Core acted on an input.
