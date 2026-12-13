@@ -837,3 +837,19 @@ fn turing_length_slider_applies_without_pickup() {
         Some(crate::core::Input::ControlUpdate { control: 1, .. })
     ));
 }
+
+#[test]
+fn turing_flip_percent_reaches_the_midpoint() {
+    let params = |lock| crate::ui::TuringParams {
+        history: [0; crate::core::HISTORY_LEN],
+        history_len: 0,
+        bottom: 0,
+        span: 127,
+        lock,
+        length: 8,
+    };
+    assert_eq!(params(127).flip_percent(), 0);
+    assert_eq!(params(0).flip_percent(), 100);
+    assert_eq!(params(63).flip_percent(), 50);
+    assert_eq!(params(64).flip_percent(), 50);
+}

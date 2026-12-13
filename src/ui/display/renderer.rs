@@ -65,7 +65,6 @@ where
         let mut status = heapless::String::<24>::new();
         // Show the resulting flip probability, not the knob position: at low
         // lock the machine is nearly Mobius, which is what the panel does.
-        let flip = 127 - params.lock as u32;
         match params.lock {
             127 => {
                 let _ = write!(status, "LOCKED   LEN {}", params.length);
@@ -74,8 +73,12 @@ where
                 let _ = write!(status, "MOBIUS   LEN {}", params.length);
             }
             _ => {
-                let percent = (flip * 200 + 127) / (2 * 127);
-                let _ = write!(status, "FLIP {}%  LEN {}", percent, params.length);
+                let _ = write!(
+                    status,
+                    "FLIP {}%  LEN {}",
+                    params.flip_percent(),
+                    params.length
+                );
             }
         }
         Text::new(&status, Point::new(0, 17), text_style).draw(display)?;

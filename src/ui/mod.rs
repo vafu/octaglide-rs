@@ -78,6 +78,16 @@ pub struct TuringParams {
     pub length: u8,
 }
 
+impl TuringParams {
+    /// Probability that a feedback bit flips, in whole percent.
+    ///
+    /// Rounded, so the knob's midpoint reads 50% rather than 49 or 51.
+    pub fn flip_percent(&self) -> u32 {
+        let flip = 127 - self.lock as u32;
+        (flip * 200 + 127) / (2 * 127)
+    }
+}
+
 /// The consumer model the display renders.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum UiModel {
